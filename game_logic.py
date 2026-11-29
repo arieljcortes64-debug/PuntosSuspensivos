@@ -147,5 +147,3 @@ while choise != "Salir":
         )
 
 print("Fin del juego")
-
-awwwawawawawaw
