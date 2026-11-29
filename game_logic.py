@@ -64,7 +64,6 @@ class Movement:
         self._apply_movement(dir_x, dir_y)
 
     def _apply_movement(self, dir_x, dir_y):
-        """Normaliza la dirección (evita diagonales más rápidas) y respeta bordes."""
         direction = pygame.math.Vector2(dir_x, dir_y)
         if direction.length_squared() > 0:
             direction = direction.normalize() * self.speed
@@ -78,4 +77,3 @@ class Movement:
         self.rect.right = min(self.rect.right, right)
         self.rect.top = max(self.rect.top, top)
         self.rect.bottom = min(self.rect.bottom, bottom)
-
