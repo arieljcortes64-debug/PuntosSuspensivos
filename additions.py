@@ -1,3 +1,9 @@
 import pygame
+from pytmx.util_pygame import load_pygame
 
-mapDesert = [[0 for _ in range(13)] for _ in range(26)]
+
+def render_map(tmx_data, target_width, target_height):
+    map_w = tmx_data.width * tmx_data.tilewidth
+    map_h = tmx_data.height * tmx_data.tileheight
+
+    temp_surface = pygame.Surface((map_w, map_h))

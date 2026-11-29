@@ -1,19 +1,22 @@
 import pygame
 import sys
 import config as st
+from pytmx.util_pygame import load_pygame
 
 pygame.init()
-screen = pygame.display.set_mode((st.WINDOW_HEIGHT, st.WINDOW_WIDTH))
+
+screen = pygame.display.set_mode((st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
 pygame.display.set_caption(st.TITLE)
+
+tmx_data = load_pygame("Source/Sprites/Map/MapDefault.tmx")
+
 player_surface = pygame.image.load(
     "Source/Sprites/Player/Asset 1player1_1.png"
 ).convert_alpha()
 player_surface = pygame.transform.scale(player_surface, (100, 100))
 player_rect = player_surface.get_rect(midbottom=(800, 800))
 
-map_surface = pygame.image.load("Source/Sprites/Map/unnamed_test.jpg")
-map_surface = pygame.transform.scale(map_surface, (1920, 1080))
-map_rect = map_surface.get_rect(topleft=(0, 0))
+
 clock = pygame.time.Clock()
 while True:
     for event in pygame.event.get():
@@ -39,8 +42,6 @@ while True:
     player_rect.right = min(player_rect.right, 1790)
     player_rect.top = max(player_rect.top, 125)
     player_rect.bottom = min(player_rect.bottom, 980)
-
-    screen.blit(map_surface, map_rect)
     screen.blit(player_surface, player_rect)
 
     pygame.display.update()
