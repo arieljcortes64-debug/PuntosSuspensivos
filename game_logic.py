@@ -147,3 +147,5 @@ while choise != "Salir":
         )
 
 print("Fin del juego")
+
+# osi osi una clase es una clase po weon culiao
