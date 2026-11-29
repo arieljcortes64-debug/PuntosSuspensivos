@@ -148,4 +148,10 @@ while choise != "Salir":
 
 print("Fin del juego")
 
-# osi osi una clase es una clase po weon culiao
+Class player:
+    def __init__(self, name, lifes, shoot, posx, posy):
+        self.name = name
+        self.lifes = lifes
+        self.shoot = shoot
+        self.posx = posx
+        self.posy = posy
