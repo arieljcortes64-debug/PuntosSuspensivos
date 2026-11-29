@@ -64,7 +64,6 @@ class Movement:
         self._apply_movement(dir_x, dir_y)
 
     def _apply_movement(self, dir_x, dir_y):
-        """Normaliza la dirección (evita diagonales más rápidas) y respeta bordes."""
         direction = pygame.math.Vector2(dir_x, dir_y)
         if direction.length_squared() > 0:
             direction = direction.normalize() * self.speed
@@ -78,4 +77,39 @@ class Movement:
         self.rect.right = min(self.rect.right, right)
         self.rect.top = max(self.rect.top, top)
         self.rect.bottom = min(self.rect.bottom, bottom)
+
+
+class Player(pygame.sprite.Sprite):
+    """Representa un jugador (humano o bot) con su sprite, hitbox y movimiento."""
+
+    def __init__(
+        self,
+        sprite_path,
+        pos,
+        size=PLAYER_SIZE,
+        speed=st.SPEED,
+        controls=None,
+        is_bot=False,
+    ):
+        super().__init__()
+        raw_image = pygame.image.load(sprite_path).convert_alpha()
+        self.original_image = pygame.transform.scale(raw_image, size)
+        self.image = self.original_image.copy()
+
+        # rect = posición visual para dibujar | hitbox = área real de colisión
+        self.rect = self.image.get_rect(midbottom=pos)
+        self.hitbox = self.rect.inflate(*PLAYER_HITBOX_SHRINK)
+
+        self.is_bot = is_bot
+        self.movement = Movement(self.hitbox, speed=speed, controls=controls)
+
+    def update(self, target=None):
+        """Actualiza la posición del jugador o bot y sincroniza el sprite con la hitbox."""
+        if self.is_bot:
+            if target is not None:
+                self.movement.move_bot(target.hitbox)
+        else:
+            self.movement.move_player()
+
+        self.rect.center = self.hitbox.center
 
