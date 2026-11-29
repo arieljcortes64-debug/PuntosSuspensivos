@@ -9,7 +9,9 @@ pygame.init()
 screen = pygame.display.set_mode((st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
 pygame.display.set_caption(st.TITLE)
 
-tmx_data = load_pygame("Source/Sprites/Map/MapDefault.tmx")
+tmx_data_default = load_pygame("Source/Sprites/Map/MapDefault.tmx")
+tmx_data_desert = load_pygame("Source/Sprites/Map/MapDesert.tmx")
+tmx_data_factory = load_pygame("Source/Sprites/Map/MapFactory.tmx")
 
 # Surface player 1
 player_surface = pygame.image.load(
@@ -19,7 +21,7 @@ player_surface = pygame.transform.scale(player_surface, (100, 100))
 player_rect = player_surface.get_rect(midbottom=(800, 800))
 
 map_mannager = mapping()
-map_surface = map_mannager.render_map(tmx_data, st.WINDOW_WIDTH, st.WINDOW_HEIGHT)
+map_surface = map_mannager.render_map(tmx_data_default, st.SCALED_MAP)
 
 
 clock = pygame.time.Clock()

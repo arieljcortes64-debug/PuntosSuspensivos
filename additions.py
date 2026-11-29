@@ -3,7 +3,7 @@ from pytmx.util_pygame import load_pygame
 
 
 class mapping:
-    def render_map(self, tmx_data, target_width, target_height):
+    def render_map(self, tmx_data, multiplicator):
         map_w = tmx_data.width * tmx_data.tilewidth
         map_h = tmx_data.height * tmx_data.tileheight
         temp_surface = pygame.Surface((map_w, map_h))
@@ -20,6 +20,6 @@ class mapping:
                     temp_surface.blit(surf, (pos_x, pos_y))
 
         scaled_surface = pygame.transform.scale(
-            temp_surface, (target_width, target_height)
+            temp_surface, (map_w * multiplicator, map_h * multiplicator)
         )
         return scaled_surface
