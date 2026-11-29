@@ -24,13 +24,27 @@ class mapping:
         )
         return scaled_surface
 
-    def get_map_borders(self, tmx_data, multiplicator):
+    def get_map_data(self, tmx_data, multiplicator):
         tile_w = tmx_data.tilewidth * multiplicator
         tile_h = tmx_data.tileheight * multiplicator
         pared = []
-        spawn_j1 = []
-        spawn_j2 = []
+        spawn_j1_rect = []
+        spawn_j2_rect = []
         for layer in tmx_data.visible_layers:  # 1. Sacamos cada capa del mapa
             if hasattr(layer, "data"):  # 2. Verificamos que tenga cuadrícula
                 for y, row in enumerate(layer.data):
-                    pass
+                    for x, gid in enumerate(row):
+                        if gid == 0:
+                            continue
+                        tile_id = tmx_data.tiledgidmap[gid]
+                        rect = pygame.Rect(x * tile_w, y * tile_h, tile_w, tile_h)
+                        if tile_id == 16:  # spawn j1
+                            spawn_j1_rect.append(rect)
+                        elif tile_id == 21:  # spawn j2
+                            spawn_j2_rect.append(rect)
+                        elif tile_id != 15:  # pared
+                            pared.append(rect)
+        spawn_j1 = spawn_j1_rect[0].unionall(spawn_j1_rect[1:]).center
+        spawn_j2 = spawn_j2_rect[0].unionall(spawn_j2_rect[1:]).center
+
+        return pared, spawn_j1, spawn_j2
