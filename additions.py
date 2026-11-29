@@ -23,3 +23,14 @@ class mapping:
             temp_surface, (map_w * multiplicator, map_h * multiplicator)
         )
         return scaled_surface
+
+    def get_map_borders(self, tmx_data, multiplicator):
+        tile_w = tmx_data.tilewidth * multiplicator
+        tile_h = tmx_data.tileheight * multiplicator
+        pared = []
+        spawn_j1 = []
+        spawn_j2 = []
+        for layer in tmx_data.visible_layers:  # 1. Sacamos cada capa del mapa
+            if hasattr(layer, "data"):  # 2. Verificamos que tenga cuadrícula
+                for y, row in enumerate(layer.data):
+                    pass
