@@ -1,3 +1,4 @@
+import math
 import pygame
 import config as st
 
@@ -6,6 +7,8 @@ DEFAULT_P1_CONTROLS = {
     "right": pygame.K_d,
     "up": pygame.K_w,
     "down": pygame.K_s,
+    "shoot": pygame.K_SPACE,
+    "shoot_mouse": 0,
 }
 
 DEFAULT_P2_CONTROLS = {
@@ -13,12 +16,16 @@ DEFAULT_P2_CONTROLS = {
     "right": pygame.K_RIGHT,
     "up": pygame.K_UP,
     "down": pygame.K_DOWN,
+    "shoot": pygame.K_SPACE,
+    "shoot_mouse": 0,
 }
 
 # Valores por defecto (luego los puedes mover a config.py)
 MAP_BOUNDS = (125, 1790, 125, 980)  # (left, right, top, bottom)
-# Cambio respecto al commit anterior: se redujo PLAYER_SIZE de (100, 100) a (80, 80)
-# para que el tanque quepa cómodamente en los pasillos y el área de spawn del mapa escalado.
+# Cambio respecto al commit anterior: se redujo PLAYER_SIZE de (100, 100) a
+# (80, 80)
+# para que el tanque quepa cómodamente en los pasillos y el área de
+# spawn del mapa escalado.
 PLAYER_SIZE = (80, 80)
 PLAYER_HITBOX_SHRINK = (-20, -20)
 
@@ -26,16 +33,20 @@ PLAYER_HITBOX_SHRINK = (-20, -20)
 class Movement:
     """Se encarga únicamente de calcular y aplicar el movimiento a un Rect."""
 
-    # Cambio respecto al commit anterior: se agregó el parámetro 'walls' para recibir
-    # la lista de rectángulos (pygame.Rect) de las paredes generadas desde el mapa .tmx.
+    # Cambio respecto al commit anterior: se agregó el parámetro 'walls'
+    #  para recibir
+    # la lista de rectángulos (pygame.Rect) de las paredes generadas desde
+    #  el mapa .tmx.
     def __init__(
-        self, rect, speed=st.SPEED, controls=None, bounds=MAP_BOUNDS, walls=None
+        self, rect, speed=st.SPEED, controls=None, bounds=MAP_BOUNDS,
+        walls=None
     ):
         self.rect = rect
         self.speed = speed
         self.controls = controls or DEFAULT_P1_CONTROLS
         self.bounds = bounds
-        self.walls = walls or []  # Lista de muros con los que colisionará la hitbox
+        self.walls = walls or []  # Lista de muros con los que
+        # colisionará la hitbox
 
     def move_player(self):
         keys = pygame.key.get_pressed()
@@ -70,8 +81,10 @@ class Movement:
 
         self._apply_movement(dir_x, dir_y)
 
-    # Cambio respecto al commit anterior: en vez de usar límites fijos (_check_bounds),
-    # se separa el movimiento en eje X y eje Y para detectar colisiones con cada pared
+    # Cambio respecto al commit anterior: en vez de usar límites fijos
+    #  (_check_bounds),
+    # se separa el movimiento en eje X y eje Y para detectar colisiones con
+    #  cada pared
     # de self.walls y frenar la hitbox justo en el borde del muro.
     def _apply_movement(self, dir_x, dir_y):
         direction = pygame.math.Vector2(dir_x, dir_y)
@@ -106,8 +119,40 @@ class Movement:
         self.rect.bottom = min(self.rect.bottom, bottom)
 
 
+class Bullet(pygame.sprite.Sprite):
+    def __init__(self, pos, direction, owner, walls=None, speed=15, damage=25):
+        super().__init__()
+        self.image = pygame.Surface((14, 14), pygame.SRCALPHA)
+        pygame.draw.circle(self.image, (255, 220, 60), (7, 7), 6)
+
+        self.pos = pygame.math.Vector2(pos)
+        self.direction = direction.normalize()
+
+        self.owner = owner
+
+        self.walls = walls or []
+        self.speed = speed
+        self.damage = damage
+
+        self.rect = self.image.get_rect(center=self.pos)
+
+    def update(self):
+        self.pos += self.direction * self.speed
+        self.rect.center = (round(self.pos.x), round(self.pos.y))
+
+        # eta cosa de aka e para las colisiones
+        for wall in self.walls:
+            if self.rect.colliderect(wall):
+                self.kill()  # Destruir la bala al chocar con una pared
+                return
+        if not (0 <= self.pos.x <= st.WINDOW_WIDTH and 0 <= self.pos.y <=
+                st.WINDOW_HEIGHT):
+            self.kill()
+
+
 class Player(pygame.sprite.Sprite):
-    """Representa un jugador (humano o bot) con su sprite, hitbox y movimiento."""
+    """Representa un jugador (humano o bot) con su sprite, hitbox y
+      movimiento."""
 
     # Cambio respecto al commit anterior: se añadió el parámetro 'walls'
     # al jugador para conectarlo con las colisiones de las paredes del mapa.
@@ -127,23 +172,65 @@ class Player(pygame.sprite.Sprite):
         self.image = self.original_image.copy()
 
         # rect = posición visual para dibujar | hitbox = área real de colisión
-        # Cambio respecto al commit anterior: se cambió midbottom=pos por center=pos
-        # para que el jugador aparezca centrado exactamente en la casilla de spawn del mapa.
+        # Cambio respecto al commit anterior: se cambió midbottom=pos por
+        # center=pos
+        # para que el jugador aparezca centrado exactamente en la casilla de
+        # spawn del mapa.
         self.rect = self.image.get_rect(center=pos)
         self.hitbox = self.rect.inflate(*PLAYER_HITBOX_SHRINK)
 
         self.is_bot = is_bot
-        # Cambio respecto al commit anterior: se pasa 'walls=walls' a la instancia de Movement.
+        # Cambio respecto al commit anterior: se pasa 'walls=walls' a la
+        # instancia de Movement.
         self.movement = Movement(
             self.hitbox, speed=speed, controls=controls, walls=walls
         )
 
-    def update(self, target=None):
-        """Actualiza la posición del jugador o bot y sincroniza el sprite con la hitbox."""
+        self.aim_direction = pygame.math.Vector2(1, 0)
+        self.shoot_cooldown = 400
+        self.last_shot_time = 0
+
+    def aim_at_mouse(self, game_offset=(0, 0)):
+        mouse_pos = pygame.math.Vector2(pygame.mouse.get_pos()) - pygame.math.Vector2(game_offset)
+        player_pos = pygame.math.Vector2(self.hitbox.center)
+        direction = mouse_pos - player_pos
+
+        if direction.length_squared() > 0:
+            self.aim_direction = direction.normalize()
+            angle = math.degrees(math.atan2(-direction.y, direction.x))
+            self.image = pygame.transform.rotate(self.original_image, angle)
+            self.rect = self.image.get_rect(center=self.hitbox.center)
+
+    def shoot(self, bullets_group):
+        now = pygame.time.get_ticks()
+        if now - self.last_shot_time < self.shoot_cooldown:
+            return
+        self.last_shot_time = now
+        spawn_pos = pygame.math.Vector2(self.hitbox.center) + self.aim_direction * 45
+        bullet = Bullet(
+            pos=spawn_pos,
+            direction=self.aim_direction,
+            owner=self,
+            walls=self.movement.walls,
+        )
+        bullets_group.add(bullet)
+
+    def update(self, bullets_group=None, target=None,
+               game_offset=(0, 0)):
         if self.is_bot:
             if target is not None:
                 self.movement.move_bot(target.hitbox)
+            self.rect.center = self.hitbox.center
         else:
             self.movement.move_player()
+            self.aim_at_mouse(game_offset)
 
-        self.rect.center = self.hitbox.center
+            if bullets_group is not None:
+                keys = pygame.key.get_pressed()
+                mouse = pygame.mouse.get_pressed()
+                if (
+                    keys[self.movement.controls["shoot"]]
+                    or
+                    mouse[self.movement.controls["shoot_mouse"]]
+                ):
+                    self.shoot(bullets_group)
