@@ -6,6 +6,8 @@ TITLE = "Puntos Suspensivos"
 SPEED = 8
 HEARTHS = 3
 
+# Sprites
+
 SCALED_MAP = 7
 
 SKINDEFAULT = "Source/Sprites/Player/tank_body_1.png"
@@ -31,20 +33,20 @@ MAPS = {
     "desert": "Source/Sprites/Map/MapDesert.tmx",
     "factory": "Source/Sprites/Map/MapFactory.tmx",
 }
+CURRENT_MAP = MAP_FACTORY
 
 
 GUISPRITES = {
     "b_blue": "Source/Sprites/GUI/btn_blue.png",
     "b_gold": "Source/Sprites/GUI/btn_gold.png",
     "b_red": "Source/Sprites/GUI/btn_red.png",
-    "h_gold": "Source/Sprites/GUI/heart_gold.png",
-    "h_empy": "Source/Sprites/GUI/heart_empty.png",
-    "h_bloken": "Source/Sprites/GUI/heart_broken.png",
-    "icon_winner": "Source/Sprites/GUI/icon_trophy.png",
+    "heart_gold": "Source/Sprites/GUI/heart_gold.png",
+    "heart_empty": "Source/Sprites/GUI/heart_empty.png",
+    "eart_broken": "Source/Sprites/GUI/heart_broken.png",
+    "icon_trophy": "Source/Sprites/GUI/icon_trophy.png",
     "icon_guns": "Source/Sprites/GUI/icon_guns.png",
     "icon_Lan": "Source/Sprites/GUI/icon_bars.png",
     "tittle": "Source/Sprites/GUI/Tittle.png",
 }
 
-
-CURRENT_MAP = MAP_FACTORY
+FONT = "Source/Fonts/VCR_OSD_MONO.ttf"
