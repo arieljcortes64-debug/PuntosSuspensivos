@@ -2,9 +2,8 @@ from collections import deque
 import math
 import random
 import pygame
-from pytmx.util_pygame import load_pygame
-
 import config as st
+from pytmx.util_pygame import load_pygame
 from additions import mapping
 
 DEFAULT_P1_CONTROLS = {
@@ -14,6 +13,8 @@ DEFAULT_P1_CONTROLS = {
     "down": pygame.K_s,
     "shoot": pygame.K_SPACE,
     "shoot_mouse": 0,
+    "dash": pygame.K_q,
+    "special": pygame.K_e,
 }
 
 DEFAULT_P2_CONTROLS = {
@@ -23,6 +24,8 @@ DEFAULT_P2_CONTROLS = {
     "down": pygame.K_DOWN,
     "shoot": pygame.K_RETURN,
     "shoot_mouse": None,
+    "dash": pygame.K_RSHIFT,
+    "special": pygame.K_RCTRL,
 }
 
 # Valores por defecto (luego los puedes mover a config.py)
@@ -52,6 +55,11 @@ BOT_DIFFICULTIES = {
         "aim_spread": 2,
         "keep_distance": 190,
     },
+}
+
+DROP_TYPES = {
+    "shield": {"color": (90, 210, 255)},
+    "crossbow": {"color": (255, 165, 50)},
 }
 
 
@@ -178,6 +186,46 @@ class Bullet(pygame.sprite.Sprite):
                 st.WINDOW_HEIGHT):
             self.kill()
 
+class DropOrb(pygame.sprite.Sprite):
+    def __init__(self, pos, drop_type=None):
+        super().__init__()
+        self.drop_type = drop_type or random.choice(list(DROP_TYPES.keys()))
+        color = DROP_TYPES[self.drop_type]["color"]
+
+        self.image = pygame.surface((28, 28), pygame.SRCALPHA)
+        pygame.draw.circle(self.image, color, (14, 14), 12)
+        pygame.draw.circle(self.image, (255, 255, 255), (14, 14), 12, width=2)
+        self.rect = self.image.get_rect(center=pos)
+
+    def apply_to(self, player):
+        if self.drop_type == "shield":
+            player.has_shield = True
+        elif self.drop_type == "crossbow":
+            player.special_ammo += 2
+        self.kill()
+
+    @staticmethod
+
+    def spawn_random(walls, drops_group, max_drops =3):
+        if not walls or len(drops_group) >= max_drops:
+            return
+        tile_size = walls[0].width
+        blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
+        cols = max(w.right for w in walls) // tile_size
+        rows = max(w.bottom for w in walls) // tile_size
+
+        free_tiles = [
+            (x, y)
+            for x in range(1, cols -1)
+            for y in range(1, rows - 1)
+            if (x, y) not in blocked
+        ]
+        if not free_tiles:
+            return
+
+        gx, gy = random.choice(free_tiles)
+        pos = (gx * tile_size + tile_size // 2, gy * tile_size + tile_size //2)
+        drops_group.add(DropOrb(pos))
 
 class Player(pygame.sprite.Sprite):
     """Representa un jugador (humano o bot) con su sprite, hitbox y
@@ -226,6 +274,17 @@ class Player(pygame.sprite.Sprite):
         self.score = 0
         self.respawn_delay = 2000
         self.death_time = None
+        self.base_speed = speed
+        self.dash_speed = speed * 2.5
+        self.dash_duration = 150
+        self.dash_cooldown = 2000
+        self.dash_until = 0
+        self.last_dash_time = -2000
+        self.dash_direction = pygame.math.Vector2(1, 0)
+        self.has_shield = False
+        self.special_ammo = 1
+        self.special_cooldown = 600
+        self.last_special_time = 0
 
         self.bot_config = BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["medio"])
         if self.control_mode == "bot":
@@ -273,6 +332,10 @@ class Player(pygame.sprite.Sprite):
         bullets_group.add(bullet)
 
     def take_damage(self, amount=1, attacker=None):
+        if self.has_shield:
+            self.has_shield = False
+            return
+
         self.hearts = max(0, self.hearts - amount)
         if self.hearts == 0:
             if attacker is not None:
@@ -286,6 +349,8 @@ class Player(pygame.sprite.Sprite):
         self.hitbox.center = self.spawn_pos
         self.rect.center = self.spawn_pos
         self.death_time = None
+        self.has_shield = False
+        self.dash_until = 0
         players_group.add(self)
 
     def check_respawn(self, players_group):
@@ -312,6 +377,39 @@ class Player(pygame.sprite.Sprite):
             # luego aquí solo cambias por surface.blit(heart_img, (x, start_y))
             pygame.draw.rect(surface, color, (x, start_y, size, size),
                              border_radius=4)
+
+    def start_dash(self):
+        now = pygame.time.get_ticks()
+        if now - self.last_dash_time < self.dash_cooldown:
+            return
+        self.last_dash_time = now
+        self.dash_until = now + self.dash_duration
+        self.dash_direction = self.aim_direction.copy()
+
+    def shoot_special(self, bullets_group):
+        now = pygame.time.get_ticks()
+        if self.special_ammo <= 0 or now - self.last_special_time < self.special_cooldown:
+            return
+
+        self.last_special_time = now
+        self.special_ammo -= 1
+
+        for angle in (-12, 0, 12):
+            direction = self.aim_direction.rotate(angle)
+            spawn_pos = pygame.math.Vector2(self.hitbox.center) + direction * 45
+            bullet = Bullet(
+                pos=spawn_pos,
+                direction=direction,
+                owner=self,
+                walls=self.movement.walls,
+                speed=20,
+                damage=1
+            )
+            bullets_group.add(bullet)
+
+    def draw_shield(self, surface):
+        if self.has_shield:
+            pygame.draw.circle(surface, (90, 210, 255), self.hitbox.center, 44, width=3)
 
     def has_line_of_sight(self, target):
         start = self.hitbox.center
@@ -365,6 +463,12 @@ class Player(pygame.sprite.Sprite):
                 self.apply_remote_input(remote_data, bullets_group)
 
         else:  # >>>> este es el modo local
+           now = pygame.time.get_ticks()
+           if now < self.dash_until:
+            self.movement.speed = self.dash_speed
+            self.movement._apply_movement(self.dash_direction.x, self.dash_direction.y)
+            self.movement.speed = self.base_speed
+           else:
             self.movement.move_player()
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
@@ -378,12 +482,19 @@ class Player(pygame.sprite.Sprite):
                 keys = pygame.key.get_pressed()
                 mouse = pygame.mouse.get_pressed()
                 shoot_key = self.movement.controls.get("shoot")
+                dash_key = self.movement.controls.get("dash")
+                if dash_key is not None and keys[dash_key]:
+                    self.start_dash()
+                special_key = self.movement.controls.get("special")
+                if special_key is not None and keys[special_key]:
+                    self.shoot_special(bullets_group)
                 wants_to_shoot = (
                     (shoot_key is not None and keys[shoot_key])
                     or (shoot_mouse is not None and mouse[shoot_mouse])
                 )
                 if wants_to_shoot:
                     self.shoot(bullets_group)
+
 
 
 def handle_bullet_hits(bullets_group, players_group):
