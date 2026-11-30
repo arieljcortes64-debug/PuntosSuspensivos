@@ -2,7 +2,9 @@ WINDOW_WIDTH = 1800
 WINDOW_HEIGHT = 1080
 FPS = 60
 TITLE = "Puntos Suspensivos"
+
 SPEED = 8
+HEARTHS = 3
 
 SCALED_MAP = 7
 
