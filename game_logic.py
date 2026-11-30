@@ -63,8 +63,7 @@ class Movement:
     # la lista de rectángulos (pygame.Rect) de las paredes generadas desde
     #  el mapa .tmx.
     def __init__(
-        self, rect, speed=st.SPEED, controls=None, bounds=MAP_BOUNDS,
-        walls=None
+        self, rect, speed=st.SPEED, controls=None, bounds=MAP_BOUNDS, walls=None
     ):
         self.rect = rect
         self.speed = speed
@@ -86,23 +85,6 @@ class Movement:
             dir_y -= 1
         if keys[self.controls["down"]]:
             dir_y += 1
-
-        self._apply_movement(dir_x, dir_y)
-
-    def move_bot(self, target_rect):
-        """Desplaza el rect automáticamente hacia un objetivo."""
-        dir_x = 0
-        dir_y = 0
-
-        if self.rect.centerx < target_rect.centerx:
-            dir_x = 1
-        elif self.rect.centerx > target_rect.centerx:
-            dir_x = -1
-
-        if self.rect.centery < target_rect.centery:
-            dir_y = 1
-        elif self.rect.centery > target_rect.centery:
-            dir_y = -1
 
         self._apply_movement(dir_x, dir_y)
 
@@ -140,13 +122,6 @@ class Movement:
                     elif dy < 0:  # Iba hacia arriba
                         self.rect.top = wall.bottom
 
-    def _check_bounds(self):
-        left, right, top, bottom = self.bounds
-        self.rect.left = max(self.rect.left, left)
-        self.rect.right = min(self.rect.right, right)
-        self.rect.top = max(self.rect.top, top)
-        self.rect.bottom = min(self.rect.bottom, bottom)
-
 
 class Bullet(pygame.sprite.Sprite):
     def __init__(self, pos, direction, owner, walls=None, speed=15, damage=1):
@@ -174,14 +149,15 @@ class Bullet(pygame.sprite.Sprite):
             if self.rect.colliderect(wall):
                 self.kill()  # Destruir la bala al chocar con una pared
                 return
-        if not (0 <= self.pos.x <= st.WINDOW_WIDTH and 0 <= self.pos.y <=
-                st.WINDOW_HEIGHT):
+        if not (
+            0 <= self.pos.x <= st.WINDOW_WIDTH and 0 <= self.pos.y <= st.WINDOW_HEIGHT
+        ):
             self.kill()
 
 
 class Player(pygame.sprite.Sprite):
     """Representa un jugador (humano o bot) con su sprite, hitbox y
-      movimiento."""
+    movimiento."""
 
     # Cambio respecto al commit anterior: se añadió el parámetro 'walls'
     # al jugador para conectarlo con las colisiones de las paredes del mapa.
@@ -195,7 +171,7 @@ class Player(pygame.sprite.Sprite):
         control_mode="local",
         walls=None,
         max_hearts=3,
-        bot_difficulty="medio",  # >>>> aca para manejar la dificultad del bot
+        bot_difficulty="dificil",  # >>>> aca para manejar la dificultad del bot
     ):
         super().__init__()
         raw_image = pygame.image.load(sprite_path).convert_alpha()
@@ -227,7 +203,9 @@ class Player(pygame.sprite.Sprite):
         self.respawn_delay = 2000
         self.death_time = None
 
-        self.bot_config = BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["medio"])
+        self.bot_config = BOT_DIFFICULTIES.get(
+            bot_difficulty, BOT_DIFFICULTIES["medio"]
+        )
         if self.control_mode == "bot":
             self.movement.speed = speed * self.bot_config["speed_mult"]
             self.shoot_cooldown = self.bot_config["shoot_cooldown"]
@@ -261,7 +239,7 @@ class Player(pygame.sprite.Sprite):
 
         direction = self.aim_direction
         if spread_deg > 0:
-            direction = direction.rotate(random.uniform(- spread_deg, spread_deg))
+            direction = direction.rotate(random.uniform(-spread_deg, spread_deg))
 
         spawn_pos = pygame.math.Vector2(self.hitbox.center) + direction * 45
         bullet = Bullet(
@@ -310,8 +288,7 @@ class Player(pygame.sprite.Sprite):
             color = (230, 50, 70) if i < self.hearts else (60, 60, 60)
             # Temporalmente son cuadritos/círculos;
             # luego aquí solo cambias por surface.blit(heart_img, (x, start_y))
-            pygame.draw.rect(surface, color, (x, start_y, size, size),
-                             border_radius=4)
+            pygame.draw.rect(surface, color, (x, start_y, size, size), border_radius=4)
 
     def has_line_of_sight(self, target):
         start = self.hitbox.center
@@ -323,9 +300,8 @@ class Player(pygame.sprite.Sprite):
             return
 
         now = pygame.time.get_ticks()
-        to_target = (
-            pygame.math.Vector2(target.hitbox.center)
-            - pygame.math.Vector2(self.hitbox.center)
+        to_target = pygame.math.Vector2(target.hitbox.center) - pygame.math.Vector2(
+            self.hitbox.center
         )
         distance = to_target.length()
         can_see_target = self.has_line_of_sight(target)
@@ -333,11 +309,12 @@ class Player(pygame.sprite.Sprite):
         if now - self.last_path_time >= 250:
             self.last_path_time = now
             self.path = Pathfinder.find_path(
-                self.hitbox.center, target.hitbox.center,
-                self.movement.walls
+                self.hitbox.center, target.hitbox.center, self.movement.walls
             )
 
-        if (distance > self.bot_config["keep_distance"] or not can_see_target) and self.path:
+        if (
+            distance > self.bot_config["keep_distance"] or not can_see_target
+        ) and self.path:
             next_point = pygame.math.Vector2(self.path[0])
             step = next_point - pygame.math.Vector2(self.hitbox.center)
 
@@ -354,8 +331,9 @@ class Player(pygame.sprite.Sprite):
                 spread_deg=self.bot_config["aim_spread"],
             )
 
-    def update(self, bullets_group=None, target=None,
-               game_offset=(0, 0), remote_data=None):
+    def update(
+        self, bullets_group=None, target=None, game_offset=(0, 0), remote_data=None
+    ):
         if self.control_mode == "bot":  # >>>>>> esta es conexion del bot
             if target is not None:
                 self.update_bot(target, bullets_group)
@@ -369,7 +347,9 @@ class Player(pygame.sprite.Sprite):
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
             if shoot_mouse is not None:
-                mouse_pos = pygame.math.Vector2(pygame.mouse.get_pos()) - pygame.math.Vector2(game_offset)
+                mouse_pos = pygame.math.Vector2(
+                    pygame.mouse.get_pos()
+                ) - pygame.math.Vector2(game_offset)
                 self.aim_at(mouse_pos)
             else:
                 self.rect.center = self.hitbox.center
@@ -378,9 +358,8 @@ class Player(pygame.sprite.Sprite):
                 keys = pygame.key.get_pressed()
                 mouse = pygame.mouse.get_pressed()
                 shoot_key = self.movement.controls.get("shoot")
-                wants_to_shoot = (
-                    (shoot_key is not None and keys[shoot_key])
-                    or (shoot_mouse is not None and mouse[shoot_mouse])
+                wants_to_shoot = (shoot_key is not None and keys[shoot_key]) or (
+                    shoot_mouse is not None and mouse[shoot_mouse]
                 )
                 if wants_to_shoot:
                     self.shoot(bullets_group)

@@ -30,4 +30,4 @@ MAPS = {
     "factory": "Source/Sprites/Map/MapFactory.tmx",
 }
 
-CURRENT_MAP = MAP_DESERT
+CURRENT_MAP = MAP_FACTORY
