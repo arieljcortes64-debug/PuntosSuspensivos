@@ -42,7 +42,7 @@ GUISPRITES = {
     "b_red": "Source/Sprites/GUI/btn_red.png",
     "heart_gold": "Source/Sprites/GUI/heart_gold.png",
     "heart_empty": "Source/Sprites/GUI/heart_empty.png",
-    "eart_broken": "Source/Sprites/GUI/heart_broken.png",
+    "heart_broken": "Source/Sprites/GUI/heart_broken.png",
     "icon_trophy": "Source/Sprites/GUI/icon_trophy.png",
     "icon_guns": "Source/Sprites/GUI/icon_guns.png",
     "icon_Lan": "Source/Sprites/GUI/icon_bars.png",
