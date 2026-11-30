@@ -14,6 +14,11 @@ SKINENEMY = 0
 PLAYERSPRITE1 = SKINDEFAULT
 PLAYERSPRITE2 = SKINDEFAULT
 
+TANKBODY_FRAMES = [f"Source/Sprites/Player/tank_body_{i}.png" for i in range(1, 5)]
+TANKTURRET_FRAMES = [f"Source/Sprites/Player/tank_turret_{i}.png" for i in range(1, 5)]
+BULLET_FRAMES = [f"Source/Sprites/Objects/bullet_{i}.png" for i in range(1, 5)]
+EXPLOSION_FRAMES = [f"Source/Sprites/Objects/explosion_{i}.png" for i in range(1, 7)]
+
 
 MAP_DEFAULT = "Source/Sprites/Map/MapDefault.tmx"
 MAP_DESERT = "Source/Sprites/Map/MapDesert.tmx"

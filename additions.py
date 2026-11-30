@@ -48,3 +48,11 @@ class mapping:
         spawn_j2 = spawn_j2_rect[0].unionall(spawn_j2_rect[1:]).center
 
         return pared, spawn_j1, spawn_j2
+
+
+class render_frames:
+    def load_frames(self, paths, size):
+        return [
+            pygame.transform.scale(pygame.image.load(path).convert_alpha(), size)
+            for path in paths
+        ]
