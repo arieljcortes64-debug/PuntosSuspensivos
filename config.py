@@ -6,7 +6,7 @@ SPEED = 8
 
 SCALED_MAP = 7
 
-SKINDEFAULT = "Source/Sprites/Player/Asset 1player1_1.png"
+SKINDEFAULT = "Source/Sprites/Player/tank_body_1.png"
 SKINDESERT = 0
 SKINFACTORY = 0
 SKINENEMY = 0

@@ -120,7 +120,7 @@ class Movement:
 
 
 class Bullet(pygame.sprite.Sprite):
-    def __init__(self, pos, direction, owner, walls=None, speed=15, damage=25):
+    def __init__(self, pos, direction, owner, walls=None, speed=15, damage=1):
         super().__init__()
         self.image = pygame.Surface((14, 14), pygame.SRCALPHA)
         pygame.draw.circle(self.image, (255, 220, 60), (7, 7), 6)
@@ -165,6 +165,7 @@ class Player(pygame.sprite.Sprite):
         controls=None,
         is_bot=False,
         walls=None,
+        max_hearts=3,
     ):
         super().__init__()
         raw_image = pygame.image.load(sprite_path).convert_alpha()
@@ -189,6 +190,8 @@ class Player(pygame.sprite.Sprite):
         self.aim_direction = pygame.math.Vector2(1, 0)
         self.shoot_cooldown = 400
         self.last_shot_time = 0
+        self.max_hearts = max_hearts
+        self.hearts = max_hearts
 
     def aim_at_mouse(self, game_offset=(0, 0)):
         mouse_pos = pygame.math.Vector2(pygame.mouse.get_pos()) - pygame.math.Vector2(game_offset)
@@ -215,6 +218,29 @@ class Player(pygame.sprite.Sprite):
         )
         bullets_group.add(bullet)
 
+    def take_damage(self, amount=1):
+        self.hearts = max(0, self.hearts - amount)
+        if self.hearts == 0:
+            self.kill()
+
+    def draw_hearts(self, surface, pos=None):
+        size = 14
+        spacing = 6
+        total_width = self.max_hearts * size + (self.max_hearts - 1) * spacing
+
+        if pos is None:
+            start_x = self.hitbox.centerx - total_width // 2
+            start_y = self.hitbox.top - 22
+        else:
+            start_x, start_y = pos
+
+        for i in range(self.max_hearts):
+            x = start_x + i * (size + spacing)
+            color = (230, 50, 70) if i < self.hearts else (60, 60, 60)
+            # Temporalmente son cuadritos/círculos;
+            # luego aquí solo cambias por surface.blit(heart_img, (x, start_y))
+            pygame.draw.rect(surface, color, (x, start_y, size, size), border_radius=4)
+
     def update(self, bullets_group=None, target=None,
                game_offset=(0, 0)):
         if self.is_bot:
@@ -234,3 +260,14 @@ class Player(pygame.sprite.Sprite):
                     mouse[self.movement.controls["shoot_mouse"]]
                 ):
                     self.shoot(bullets_group)
+
+
+def handle_bullet_hits(bullets_group, players_group):
+    for bullet in list(bullets_group):
+        for player in list(players_group):
+            if bullet.owner is player:
+                continue
+            if bullet.rect.colliderect(player.hitbox):
+                player.take_damage(bullet.damage)
+                bullet.kill()
+                break
