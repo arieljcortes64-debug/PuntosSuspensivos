@@ -10,6 +10,7 @@ from game_logic import (
     handle_bullet_hits,
     reset_round,
 )
+from game_logic import GameSession
 
 # Configuración básica
 pygame.init()
