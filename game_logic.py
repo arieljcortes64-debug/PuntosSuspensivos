@@ -1,4 +1,6 @@
+from collections import deque
 import math
+import random
 import pygame
 import config as st
 
@@ -16,8 +18,8 @@ DEFAULT_P2_CONTROLS = {
     "right": pygame.K_RIGHT,
     "up": pygame.K_UP,
     "down": pygame.K_DOWN,
-    "shoot": pygame.K_SPACE,
-    "shoot_mouse": 0,
+    "shoot": pygame.K_RETURN,
+    "shoot_mouse": None,
 }
 
 # Valores por defecto (luego los puedes mover a config.py)
@@ -27,7 +29,27 @@ MAP_BOUNDS = (125, 1790, 125, 980)  # (left, right, top, bottom)
 # para que el tanque quepa cómodamente en los pasillos y el área de
 # spawn del mapa escalado.
 PLAYER_SIZE = (80, 80)
-PLAYER_HITBOX_SHRINK = (-20, -20)
+PLAYER_HITBOX_SHRINK = (-32, -32)
+BOT_DIFFICULTIES = {
+    "facil": {
+        "speed_mult": 0.45,
+        "shoot_cooldown": 1300,
+        "aim_spread": 18,
+        "keep_distance": 320,
+    },
+    "medio": {
+        "speed_mult": 0.65,
+        "shoot_cooldown": 800,
+        "aim_spread": 8,
+        "keep_distance": 250,
+    },
+    "dificil": {
+        "speed_mult": 0.85,
+        "shoot_cooldown": 480,
+        "aim_spread": 2,
+        "keep_distance": 190,
+    },
+}
 
 
 class Movement:
@@ -92,6 +114,10 @@ class Movement:
             direction = direction.normalize() * self.speed
             dx = round(direction.x)
             dy = round(direction.y)
+            if dx == 0 and direction.x != 0:
+                dx = 1 if direction.x > 0 else -1
+            if dy == 0 and direction.y != 0:
+                dy = 1 if direction.y > 0 else -1
 
             # 1. Mover en X y revisar colisión horizontal con cada muro
             self.rect.x += dx
@@ -163,9 +189,10 @@ class Player(pygame.sprite.Sprite):
         size=PLAYER_SIZE,
         speed=st.SPEED,
         controls=None,
-        is_bot=False,
+        control_mode="local",
         walls=None,
         max_hearts=3,
+        bot_difficulty="medio",  # >>>> aca para manejar la dificultad del bot
     ):
         super().__init__()
         raw_image = pygame.image.load(sprite_path).convert_alpha()
@@ -180,7 +207,7 @@ class Player(pygame.sprite.Sprite):
         self.rect = self.image.get_rect(center=pos)
         self.hitbox = self.rect.inflate(*PLAYER_HITBOX_SHRINK)
 
-        self.is_bot = is_bot
+        self.control_mode = control_mode
         # Cambio respecto al commit anterior: se pasa 'walls=walls' a la
         # instancia de Movement.
         self.movement = Movement(
@@ -192,36 +219,77 @@ class Player(pygame.sprite.Sprite):
         self.last_shot_time = 0
         self.max_hearts = max_hearts
         self.hearts = max_hearts
+        self.spawn_pos = pos
+        self.score = 0
+        self.respawn_delay = 2000
+        self.death_time = None
 
-    def aim_at_mouse(self, game_offset=(0, 0)):
-        mouse_pos = pygame.math.Vector2(pygame.mouse.get_pos()) - pygame.math.Vector2(game_offset)
+        self.bot_config = BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["medio"])
+        if self.control_mode == "bot":
+            self.movement.speed = speed * self.bot_config["speed_mult"]
+            self.shoot_cooldown = self.bot_config["shoot_cooldown"]
+            self.path = []
+            self.last_path_time = 0
+
+    def aim_at(self, target_pos):
         player_pos = pygame.math.Vector2(self.hitbox.center)
-        direction = mouse_pos - player_pos
-
+        direction = pygame.math.Vector2(target_pos) - player_pos
         if direction.length_squared() > 0:
             self.aim_direction = direction.normalize()
             angle = math.degrees(math.atan2(-direction.y, direction.x))
             self.image = pygame.transform.rotate(self.original_image, angle)
             self.rect = self.image.get_rect(center=self.hitbox.center)
 
-    def shoot(self, bullets_group):
+    def apply_remote_input(self, data, bullets_group=None):
+        self.movement._apply_movement(data.get("dx", 0), data.get("dy", 0))
+        if "aim" in data and data["aim"] is not None:
+            self.aim_at(data["aim"])
+        else:
+            self.rect.center = self.hitbox.center
+
+        if data.get("shoot") and bullets_group is not None:
+            self.shoot(bullets_group)
+
+    def shoot(self, bullets_group, spread_deg=0):
         now = pygame.time.get_ticks()
         if now - self.last_shot_time < self.shoot_cooldown:
             return
         self.last_shot_time = now
-        spawn_pos = pygame.math.Vector2(self.hitbox.center) + self.aim_direction * 45
+
+        direction = self.aim_direction
+        if spread_deg > 0:
+            direction = direction.rotate(random.uniform(- spread_deg, spread_deg))
+
+        spawn_pos = pygame.math.Vector2(self.hitbox.center) + direction * 45
         bullet = Bullet(
             pos=spawn_pos,
-            direction=self.aim_direction,
+            direction=direction,
             owner=self,
             walls=self.movement.walls,
         )
         bullets_group.add(bullet)
 
-    def take_damage(self, amount=1):
+    def take_damage(self, amount=1, attacker=None):
         self.hearts = max(0, self.hearts - amount)
         if self.hearts == 0:
+            if attacker is not None:
+                attacker.score += 1
+
+            self.death_time = pygame.time.get_ticks()
             self.kill()
+
+    def respawn(self, players_group):
+        self.hearts = self.max_hearts
+        self.hitbox.center = self.spawn_pos
+        self.rect.center = self.spawn_pos
+        self.death_time = None
+        players_group.add(self)
+
+    def check_respawn(self, players_group):
+        if self.death_time is not None:
+            now = pygame.time.get_ticks()
+            if now - self.death_time >= self.respawn_delay:
+                self.respawn(players_group)
 
     def draw_hearts(self, surface, pos=None):
         size = 14
@@ -239,26 +307,79 @@ class Player(pygame.sprite.Sprite):
             color = (230, 50, 70) if i < self.hearts else (60, 60, 60)
             # Temporalmente son cuadritos/círculos;
             # luego aquí solo cambias por surface.blit(heart_img, (x, start_y))
-            pygame.draw.rect(surface, color, (x, start_y, size, size), border_radius=4)
+            pygame.draw.rect(surface, color, (x, start_y, size, size),
+                             border_radius=4)
+
+    def has_line_of_sight(self, target):
+        start = self.hitbox.center
+        end = target.hitbox.center
+        return not any(wall.clipline(start, end) for wall in self.movement.walls)
+
+    def update_bot(self, target, bullets_group):
+        if target is None or not target.alive():
+            return
+
+        now = pygame.time.get_ticks()
+        to_target = (
+            pygame.math.Vector2(target.hitbox.center)
+            - pygame.math.Vector2(self.hitbox.center)
+        )
+        distance = to_target.length()
+        can_see_target = self.has_line_of_sight(target)
+
+        if now - self.last_path_time >= 250:
+            self.last_path_time = now
+            self.path = find_path(
+                self.hitbox.center, target.hitbox.center,
+                self.movement.walls
+            )
+
+        if (distance > self.bot_config["keep_distance"] or not can_see_target) and self.path:
+            next_point = pygame.math.Vector2(self.path[0])
+            step = next_point - pygame.math.Vector2(self.hitbox.center)
+
+            if step.length() <= max(self.movement.speed, 6):
+                self.hitbox.center = (round(next_point.x), round(next_point.y))
+                self.path.pop(0)
+            else:
+                self.movement._apply_movement(step.x, step.y)
+
+        self.aim_at(target.hitbox.center)
+        if bullets_group is not None and can_see_target:
+            self.shoot(
+                bullets_group,
+                spread_deg=self.bot_config["aim_spread"],
+            )
 
     def update(self, bullets_group=None, target=None,
-               game_offset=(0, 0)):
-        if self.is_bot:
+               game_offset=(0, 0), remote_data=None):
+        if self.control_mode == "bot":  # >>>>>> esta es conexion del bot
             if target is not None:
-                self.movement.move_bot(target.hitbox)
-            self.rect.center = self.hitbox.center
-        else:
+                self.update_bot(target, bullets_group)
+
+        elif self.control_mode == "remote":  # >>>>> esta es conexion LAN
+            if remote_data is not None:
+                self.apply_remote_input(remote_data, bullets_group)
+
+        else:  # >>>> este es el modo local
             self.movement.move_player()
-            self.aim_at_mouse(game_offset)
+
+            shoot_mouse = self.movement.controls.get("shoot_mouse")
+            if shoot_mouse is not None:
+                mouse_pos = pygame.math.Vector2(pygame.mouse.get_pos()) - pygame.math.Vector2(game_offset)
+                self.aim_at(mouse_pos)
+            else:
+                self.rect.center = self.hitbox.center
 
             if bullets_group is not None:
                 keys = pygame.key.get_pressed()
                 mouse = pygame.mouse.get_pressed()
-                if (
-                    keys[self.movement.controls["shoot"]]
-                    or
-                    mouse[self.movement.controls["shoot_mouse"]]
-                ):
+                shoot_key = self.movement.controls.get("shoot")
+                wants_to_shoot = (
+                    (shoot_key is not None and keys[shoot_key])
+                    or (shoot_mouse is not None and mouse[shoot_mouse])
+                )
+                if wants_to_shoot:
                     self.shoot(bullets_group)
 
 
@@ -268,6 +389,60 @@ def handle_bullet_hits(bullets_group, players_group):
             if bullet.owner is player:
                 continue
             if bullet.rect.colliderect(player.hitbox):
-                player.take_damage(bullet.damage)
+                player.take_damage(bullet.damage, attacker=bullet.owner)
                 bullet.kill()
                 break
+
+
+def reset_round(all_players, players_group, bullets_group):
+    bullets_group.empty()
+    for player in all_players:
+        player.respawn(players_group)
+
+
+def find_path(start_pos, goal_pos, walls):
+    if not walls:
+        return [goal_pos]
+
+    tile_size = walls[0].width
+    blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
+    cols = max(w.right for w in walls) // tile_size
+    rows = max(w.bottom for w in walls) // tile_size
+
+    start = (int(start_pos[0]) // tile_size, int(start_pos[1]) // tile_size)
+    goal = (int(goal_pos[0]) // tile_size, int(goal_pos[1]) // tile_size)
+    if start == goal:
+        return [goal_pos]
+
+    queue = deque([start])
+    came_from = {start: None}
+
+    while queue:
+        cx, cy = queue.popleft()
+        if (cx, cy) == goal:
+            break
+
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = cx + dx, cy + dy
+            if (
+                0 <= nx < cols
+                and 0 <= ny < rows
+                and (nx, ny) not in blocked
+                and (nx, ny) not in came_from
+            ):
+                came_from[(nx, ny)] = (cx, cy)
+                queue.append((nx, ny))
+
+    if goal not in came_from:
+        return []
+
+    path = []
+    node = goal
+    while node != start:
+        px = node[0] * tile_size + tile_size // 2
+        py = node[1] * tile_size + tile_size // 2
+        path.append((px, py))
+        node = came_from[node]
+
+    path.reverse()
+    return path

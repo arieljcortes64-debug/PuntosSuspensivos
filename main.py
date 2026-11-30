@@ -3,7 +3,7 @@ import sys
 import config as st
 from pytmx.util_pygame import load_pygame
 from additions import mapping
-from game_logic import Player, DEFAULT_P1_CONTROLS, DEFAULT_P2_CONTROLS, handle_bullet_hits
+from game_logic import Player, DEFAULT_P1_CONTROLS, DEFAULT_P2_CONTROLS, handle_bullet_hits, reset_round
 
 # Configuración básica
 pygame.init()
@@ -35,10 +35,13 @@ player2 = Player(
     pos=spawnp2,
     controls=DEFAULT_P2_CONTROLS,
     walls=walls,
-    max_hearts=3
+    max_hearts=3,
+    control_mode="bot",
+    bot_difficulty="medio"
 )
 players = pygame.sprite.Group(player1, player2)
 bullets = pygame.sprite.Group()
+font = pygame.font.SysFont("consolas", 64, bold=True)
 
 clock = pygame.time.Clock()
 
@@ -49,21 +52,33 @@ while True:
             pygame.quit()
             sys.exit()
 
-    if player1.alive():
+    if player1.alive() and player2.alive():
         player1.update(bullets, game_offset=game_rect.topleft)
-    if player2.alive():
-        player2.update(bullets, game_offset=game_rect.topleft)
-    bullets.update()
-    handle_bullet_hits(bullets, players)
+        player2.update(bullets, target=player1, game_offset=game_rect.topleft)
+        bullets.update()
+        handle_bullet_hits(bullets, players)
+    else:
+        dead_player = player1 if not player1.alive() else player2
+        if pygame.time.get_ticks() - dead_player.death_time >= dead_player.respawn_delay:
+            reset_round([player1, player2], players, bullets)
 
     game_surface.blit(map_surface, (0, 0))
     bullets.draw(game_surface)
+
     players.draw(game_surface)
     for player in players:
         player.draw_hearts(game_surface)
 
     screen.fill((30, 30, 30))
     screen.blit(game_surface, game_rect)
+
+    # Adicion del menu contador para puntajes
+    score_text = font.render(
+        f"P1: {player1.score}   -   P2: {player2.score}",
+        True, (240, 240, 240)
+    )
+    score_rect = score_text.get_rect(center=(st.WINDOW_WIDTH // 2, game_rect.top // 2))
+    screen.blit(score_text, score_rect)
 
     pygame.display.update()
     clock.tick(st.FPS)
