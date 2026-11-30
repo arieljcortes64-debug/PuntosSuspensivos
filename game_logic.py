@@ -168,7 +168,7 @@ class DropOrb(pygame.sprite.Sprite):
         self.drop_type = drop_type or random.choice(list(DROP_TYPES.keys()))
         color = DROP_TYPES[self.drop_type]["color"]
 
-        self.image = pygame.surface((28, 28), pygame.SRCALPHA)
+        self.image = pygame.Surface((28, 28), pygame.SRCALPHA)
         pygame.draw.circle(self.image, color, (14, 14), 12)
         pygame.draw.circle(self.image, (255, 255, 255), (14, 14), 12, width=2)
         self.rect = self.image.get_rect(center=pos)
