@@ -170,7 +170,7 @@ class Player(pygame.sprite.Sprite):
         controls=None,
         control_mode="local",
         walls=None,
-        max_hearts=3,
+        max_hearts=st.HEARTHS,
         bot_difficulty="dificil",  # >>>> aca para manejar la dificultad del bot
     ):
         super().__init__()
@@ -187,8 +187,6 @@ class Player(pygame.sprite.Sprite):
         self.hitbox = self.rect.inflate(*PLAYER_HITBOX_SHRINK)
 
         self.control_mode = control_mode
-        # Cambio respecto al commit anterior: se pasa 'walls=walls' a la
-        # instancia de Movement.
         self.movement = Movement(
             self.hitbox, speed=speed, controls=controls, walls=walls
         )
