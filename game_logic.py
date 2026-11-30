@@ -280,14 +280,25 @@ class Player(pygame.sprite.Sprite):
             self.rect = self.image.get_rect(center=self.hitbox.center)
 
     def apply_remote_input(self, data, bullets_group=None):
-        self.movement._apply_movement(data.get("dx", 0), data.get("dy", 0))
+        if data.get("dash"):
+            self.start_dash()
+
+        now = pygame.time.get_ticks()
+        if now < self.dash_until:
+            self.movement.speed = self.dash_speed
+            self.movement._apply_movement(self.dash_direction.x, self.dash_direction.y)
+            self.movement.speed = self.base_speed
+        else:
+            self.movement._apply_movement(data.get("dx", 0), data.get("dy", 0))
         if "aim" in data and data["aim"] is not None:
             self.aim_at(data["aim"])
         else:
             self.rect.center = self.hitbox.center
-
-        if data.get("shoot") and bullets_group is not None:
-            self.shoot(bullets_group)
+        if bullets_group is not None:
+            if data.get("shoot"):
+                self.shoot(bullets_group)
+            if data.get("special"):
+                self.shoot_special(bullets_group)
 
     def shoot(self, bullets_group, spread_deg=0):
         now = pygame.time.get_ticks()
@@ -474,23 +485,6 @@ class Player(pygame.sprite.Sprite):
                 )
                 if wants_to_shoot:
                     self.shoot(bullets_group)
-
-
-def handle_bullet_hits(bullets_group, players_group):
-    for bullet in list(bullets_group):
-        for player in list(players_group):
-            if bullet.owner is player:
-                continue
-            if bullet.rect.colliderect(player.hitbox):
-                player.take_damage(bullet.damage, attacker=bullet.owner)
-                bullet.kill()
-                break
-
-
-def reset_round(all_players, players_group, bullets_group):
-    bullets_group.empty()
-    for player in all_players:
-        player.respawn(players_group)
 
 
 class GameSession:
