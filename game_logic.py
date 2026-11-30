@@ -2,7 +2,10 @@ from collections import deque
 import math
 import random
 import pygame
+from pytmx.util_pygame import load_pygame
+
 import config as st
+from additions import mapping
 
 DEFAULT_P1_CONTROLS = {
     "left": pygame.K_a,
@@ -329,7 +332,7 @@ class Player(pygame.sprite.Sprite):
 
         if now - self.last_path_time >= 250:
             self.last_path_time = now
-            self.path = find_path(
+            self.path = Pathfinder.find_path(
                 self.hitbox.center, target.hitbox.center,
                 self.movement.walls
             )
@@ -400,49 +403,53 @@ def reset_round(all_players, players_group, bullets_group):
         player.respawn(players_group)
 
 
-def find_path(start_pos, goal_pos, walls):
-    if not walls:
-        return [goal_pos]
+class Pathfinder:
+    """Agrupa las funciones de búsqueda de rutas para los bots."""
 
-    tile_size = walls[0].width
-    blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
-    cols = max(w.right for w in walls) // tile_size
-    rows = max(w.bottom for w in walls) // tile_size
+    @staticmethod
+    def find_path(start_pos, goal_pos, walls):
+        if not walls:
+            return [goal_pos]
 
-    start = (int(start_pos[0]) // tile_size, int(start_pos[1]) // tile_size)
-    goal = (int(goal_pos[0]) // tile_size, int(goal_pos[1]) // tile_size)
-    if start == goal:
-        return [goal_pos]
+        tile_size = walls[0].width
+        blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
+        cols = max(w.right for w in walls) // tile_size
+        rows = max(w.bottom for w in walls) // tile_size
 
-    queue = deque([start])
-    came_from = {start: None}
+        start = (int(start_pos[0]) // tile_size, int(start_pos[1]) // tile_size)
+        goal = (int(goal_pos[0]) // tile_size, int(goal_pos[1]) // tile_size)
+        if start == goal:
+            return [goal_pos]
 
-    while queue:
-        cx, cy = queue.popleft()
-        if (cx, cy) == goal:
-            break
+        queue = deque([start])
+        came_from = {start: None}
 
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx, ny = cx + dx, cy + dy
-            if (
-                0 <= nx < cols
-                and 0 <= ny < rows
-                and (nx, ny) not in blocked
-                and (nx, ny) not in came_from
-            ):
-                came_from[(nx, ny)] = (cx, cy)
-                queue.append((nx, ny))
+        while queue:
+            cx, cy = queue.popleft()
+            if (cx, cy) == goal:
+                break
 
-    if goal not in came_from:
-        return []
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = cx + dx, cy + dy
+                if (
+                    0 <= nx < cols
+                    and 0 <= ny < rows
+                    and (nx, ny) not in blocked
+                    and (nx, ny) not in came_from
+                ):
+                    came_from[(nx, ny)] = (cx, cy)
+                    queue.append((nx, ny))
 
-    path = []
-    node = goal
-    while node != start:
-        px = node[0] * tile_size + tile_size // 2
-        py = node[1] * tile_size + tile_size // 2
-        path.append((px, py))
-        node = came_from[node]
+        if goal not in came_from:
+            return []
 
-    path.reverse()
-    return path
+        path = []
+        node = goal
+        while node != start:
+            px = node[0] * tile_size + tile_size // 2
+            py = node[1] * tile_size + tile_size // 2
+            path.append((px, py))
+            node = came_from[node]
+
+        path.reverse()
+        return path

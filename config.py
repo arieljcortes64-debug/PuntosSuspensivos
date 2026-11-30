@@ -24,4 +24,10 @@ MAP_DEFAULT = "Source/Sprites/Map/MapDefault.tmx"
 MAP_DESERT = "Source/Sprites/Map/MapDesert.tmx"
 MAP_FACTORY = "Source/Sprites/Map/MapFactory.tmx"
 
+MAPS = {
+    "default": "Source/Sprites/Map/MapDefault.tmx",
+    "desert": "Source/Sprites/Map/MapDesert.tmx",
+    "factory": "Source/Sprites/Map/MapFactory.tmx",
+}
+
 CURRENT_MAP = MAP_DESERT
