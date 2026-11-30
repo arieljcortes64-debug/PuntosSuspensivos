@@ -181,8 +181,7 @@ class DropOrb(pygame.sprite.Sprite):
         self.kill()
 
     @staticmethod
-
-    def spawn_random(walls, drops_group, max_drops =3):
+    def spawn_random(walls, drops_group, max_drops=3):
         if not walls or len(drops_group) >= max_drops:
             return
         tile_size = walls[0].width
@@ -439,13 +438,15 @@ class Player(pygame.sprite.Sprite):
                 self.apply_remote_input(remote_data, bullets_group)
 
         else:  # >>>> este es el modo local
-           now = pygame.time.get_ticks()
-           if now < self.dash_until:
-            self.movement.speed = self.dash_speed
-            self.movement._apply_movement(self.dash_direction.x, self.dash_direction.y)
-            self.movement.speed = self.base_speed
-           else:
-            self.movement.move_player()
+            now = pygame.time.get_ticks()
+            if now < self.dash_until:
+                self.movement.speed = self.dash_speed
+                self.movement._apply_movement(
+                    self.dash_direction.x, self.dash_direction.y
+                )
+                self.movement.speed = self.base_speed
+            else:
+                self.movement.move_player()
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
             if shoot_mouse is not None:
