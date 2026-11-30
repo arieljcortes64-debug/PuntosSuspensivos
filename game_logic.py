@@ -162,6 +162,7 @@ class Bullet(pygame.sprite.Sprite):
         ):
             self.kill()
 
+
 class DropOrb(pygame.sprite.Sprite):
     def __init__(self, pos, drop_type=None):
         super().__init__()
@@ -191,7 +192,7 @@ class DropOrb(pygame.sprite.Sprite):
 
         free_tiles = [
             (x, y)
-            for x in range(1, cols -1)
+            for x in range(1, cols - 1)
             for y in range(1, rows - 1)
             if (x, y) not in blocked
         ]
@@ -199,8 +200,9 @@ class DropOrb(pygame.sprite.Sprite):
             return
 
         gx, gy = random.choice(free_tiles)
-        pos = (gx * tile_size + tile_size // 2, gy * tile_size + tile_size //2)
+        pos = (gx * tile_size + tile_size // 2, gy * tile_size + tile_size // 2)
         drops_group.add(DropOrb(pos))
+
 
 class Player(pygame.sprite.Sprite):
     """Representa un jugador (humano o bot) con su sprite, hitbox y
@@ -474,7 +476,6 @@ class Player(pygame.sprite.Sprite):
                     self.shoot(bullets_group)
 
 
-
 def handle_bullet_hits(bullets_group, players_group):
     for bullet in list(bullets_group):
         for player in list(players_group):
@@ -492,8 +493,200 @@ def reset_round(all_players, players_group, bullets_group):
         player.respawn(players_group)
 
 
+class GameSession:
+
+    def __init__(self, map_name="desert", mode="bot", bot_difficulty="medio"):
+        self.map_manager = mapping()
+        self.load_match(map_name, mode, bot_difficulty)
+
+    def load_match(self, map_name="desert", mode="bot", bot_difficulty="medio"):
+        self.map_name = map_name.lower()
+        self.mode = mode.lower()
+        self.bot_difficulty = bot_difficulty.lower()
+
+        map_path = st.MAPS.get(self.map_name, st.MAP_DEFAULT)
+        tmx_data = load_pygame(map_path)
+        self.map_surface = self.map_manager.render_map(tmx_data, st.SCALED_MAP)
+        self.walls, self.spawnp1, self.spawnp2 = self.map_manager.get_map_data(
+            tmx_data, st.SCALED_MAP
+        )
+
+        self.game_surface = pygame.Surface(self.map_surface.get_size())
+        self.game_rect = self.game_surface.get_rect(
+            midbottom=(st.WINDOW_WIDTH // 2, st.WINDOW_HEIGHT)
+        )
+
+        self.bullets = pygame.sprite.Group()
+        self.drops = pygame.sprite.Group()
+        self.drop_interval = 6000
+        self.last_drop_time = pygame.time.get_ticks()
+
+        self.player1 = Player(
+            st.PLAYERSPRITE1,
+            pos=self.spawnp1,
+            controls=DEFAULT_P1_CONTROLS,
+            walls=self.walls,
+        )
+        self.player2 = None
+        self.enemies = pygame.sprite.Group()
+        self.players = pygame.sprite.Group(self.player1)
+        self.wave = 1
+
+        if self.mode == "1v1_local":
+            self.player2 = Player(
+                st.PLAYERSPRITE2,
+                pos=self.spawnp2,
+                controls=DEFAULT_P2_CONTROLS,
+                walls=self.walls,
+                control_mode="local",
+            )
+            self.players.add(self.player2)
+
+        elif self.mode == "1v1_lan":
+            self.player2 = Player(
+                st.PLAYERSPRITE2,
+                pos=self.spawnp2,
+                controls=DEFAULT_P1_CONTROLS,
+                walls=self.walls,
+                control_mode="remote",
+            )
+            self.players.add(self.player2)
+
+        elif self.mode == "bot":
+            self.player2 = Player(
+                st.PLAYERSPRITE2,
+                pos=self.spawnp2,
+                controls=DEFAULT_P2_CONTROLS,
+                walls=self.walls,
+                control_mode="bot",
+                bot_difficulty=self.bot_difficulty,
+            )
+            self.players.add(self.player2)
+
+        elif self.mode == "hordas":
+            self._spawn_wave()
+
+    def _spawn_wave(self):
+
+        self.enemies.empty()
+        for i in range(self.wave):
+            offset_y = (i % 3 - 1) * 40
+            candidate = (self.spawnp2[0], self.spawnp2[1] + offset_y)
+            test_rect = pygame.Rect(0, 0, 48, 48)
+            test_rect.center = candidate
+            spawn = (
+                self.spawnp2
+                if any(test_rect.colliderect(w) for w in self.walls)
+                else candidate
+            )
+            bot = Player(
+                st.PLAYERSPRITE2,
+                pos=spawn,
+                walls=self.walls,
+                max_hearts=2,
+                control_mode="bot",
+                bot_difficulty=self.bot_difficulty,
+            )
+            self.enemies.add(bot)
+            self.players.add(bot)
+
+    def _handle_drops(self):
+
+        now = pygame.time.get_ticks()
+        if now - self.last_drop_time >= self.drop_interval:
+            self.last_drop_time = now
+            DropOrb.spawn_random(self.walls, self.drops, max_drops=3)
+
+        for drop in list(self.drops):
+            for player in list(self.players):
+                if player.hitbox.colliderect(drop.rect):
+                    drop.apply_to(player)
+                    break
+
+    def _handle_bullet_hits(self):
+
+        for bullet in list(self.bullets):
+            for player in list(self.players):
+                if bullet.owner is player:
+                    continue
+                if (
+                    self.mode == "hordas"
+                    and bullet.owner in self.enemies
+                    and player in self.enemies
+                ):
+                    continue
+                if bullet.rect.colliderect(player.hitbox):
+                    player.take_damage(bullet.damage, attacker=bullet.owner)
+                    bullet.kill()
+                    break
+
+    def _reset_round(self):
+
+        self.bullets.empty()
+        self.drops.empty()
+        for player in (self.player1, self.player2):
+            if player is not None:
+                player.respawn(self.players)
+
+    def update(self, remote_data=None):
+        offset = self.game_rect.topleft
+        if self.mode in ("1v1_local", "1v1_lan", "bot"):
+            if self.player1.alive() and self.player2.alive():
+                self.player1.update(self.bullets, game_offset=offset)
+                self.player2.update(self.bullets, target=self.player1, game_offset=offset, remote_data=remote_data,)
+                self.bullets.update()
+                self._handle_bullet_hits()
+                self._handle_drops()
+
+            else:
+                dead = self.player1 if not self.player1.alive() else self.player2
+                if pygame.time.get_ticks() - dead.death_time >= dead.respawn_delay:
+                    self._reset_round()
+        elif self.mode == "hordas":
+            if self.player1.alive():
+                self.player1.update(self.bullets, game_offset=offset)
+                for bot in list(self.enemies):
+                    bot.update(self.bullets, target=self.player1, game_offset=offset)
+                self.bullets.update()
+                self._handle_bullet_hits()
+                self._handle_drops()
+                if len(self.enemies) == 0:
+                    self.wave += 1
+                    self.player1.hearts = self.player1.max_hearts
+                    self._spawn_wave()
+            else:
+                if (
+                    pygame.time.get_ticks() - self.player1.death_time >= self.player1.respawn_delay
+                ):
+                    self.load_match(self.map_name, "hordas", self.bot_difficulty)
+
+    def draw(self, screen, font):
+        self.game_surface.blit(self.map_surface, (0, 0))
+        self.drops.draw(self.game_surface)
+        self.bullets.draw(self.game_surface)
+        self.players.draw(self.game_surface)
+
+        for player in self.players:
+            player.draw_hearts(self.game_surface)
+            player.draw_shield(self.game_surface)
+        screen.fill((30, 30, 30))
+        screen.blit(self.game_surface, self.game_rect)
+
+        if self.mode == "hordas":
+            label = f"OLEADA {self.wave} | Bajas: {self.player1.score} | Ballesta[E]: {self.player1.special_ammo}"
+        elif self.mode == "bot":
+            label = f"P1: {self.player1.score} - BOT ({self.bot_difficulty.upper()}): {self.player2.score} | [E]: {self.player1.special_ammo}"
+        else:
+            label = f"P1: {self.player1.score} - P2: {self.player2.score} | [E]: {self.player1.special_ammo}"
+
+        score_text = font.render(label, True, (240, 240, 240))
+        score_rect = score_text.get_rect(
+            center=(st.WINDOW_WIDTH // 2, self.game_rect.top // 2)
+        )
+        screen.blit(score_text, score_rect)
+
+
 class Pathfinder:
-    """Agrupa las funciones de búsqueda de rutas para los bots."""
 
     @staticmethod
     def find_path(start_pos, goal_pos, walls):
