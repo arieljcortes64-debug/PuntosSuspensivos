@@ -1,8 +1,18 @@
 from dataclasses import dataclass
 import pygame
 import config as st
+import os
 
 _FONT_CACHE = {}
+
+
+def set_display(fullscreen=False):
+    os.environ["SDL_VIDEO_CENTERED"] = "1"
+    flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
+    screen = pygame.display.set_mode((st.WINDOW_WIDTH, st.WINDOW_HEIGHT), flags)
+    pygame.display.set_mode((st.WINDOW_WIDTH, st.WINDOW_HEIGHT), flags)
+    pygame.display.set_caption(st.TITLE)
+    return screen
 
 
 def get_font(size):
@@ -43,6 +53,7 @@ class MenuConfig:
     mode: str = "bot"
     bot_difficulty: str = "medio"
     music_volume: float = 0.5
+    fullscree: bool = False
 
 
 class UiButton:
@@ -178,7 +189,7 @@ class MainMenu:
         self.tittle_rect = self.tittle_img.get_rect(center=(cx, 210))
 
         self.bg_img = scale_to_width(load_image(st.GUISPRITES["bg"]), 1920)
-        self.bg_rect = self.bg_img.get_rect()
+        self.bg_rect = self.bg_img.get_rect(st.WINDOW_WIDTH // 2, st.WINDOW_HEIGHT // 2)
 
         self.buttons = [
             UiButton("Jugar", center=(cx, 490), style="b_gold", action="mode_select"),
@@ -299,13 +310,13 @@ class SettingsScreen:
         )
         self.volume_selector.set_value(self.config.music_volume)
 
-        self.fullscreen_btn = UiButton(
-            "PANTALLA COMPLETA",
-            center=(cx, 620),
-            size=(460, 100),
-            style="b_blue",
-            font_size=28,
+        self.screen_selector = UiSelector(
+            label="Modo de Pantalla",
+            options=[(False, "Ventana"), (True, "Pantalla Completa")],
+            center=(cx, 600),
         )
+        self.screen_selector.set_value(self.config.fullscreen)
+
         self.back_btn = UiButton(
             "VOLVER",
             center=(cx, 860),
@@ -316,7 +327,7 @@ class SettingsScreen:
 
     def update(self, mouse_pos):
         self.volume_selector.update(mouse_pos)
-        self.fullscreen_btn.update(mouse_pos)
+        self.screen_selector.update(mouse_pos)
         self.back_btn.update(mouse_pos)
 
     def handle_event(self, event):
@@ -328,8 +339,9 @@ class SettingsScreen:
             if pygame.mixer.get_init():
                 pygame.mixer.music.set_volume(self.config.music_volume)
 
-        if self.fullscreen_btn.is_clicked(event):
-            pygame.display.toggle_fullscreen()
+        if self.screen_selector.handle_event(event):
+            self.config.fullscreen = self.screen_selector.value
+            set_display(self.config.fullscreen)
 
         if self.back_btn.is_clicked(event):
             return self.back_btn.action
@@ -341,5 +353,10 @@ class SettingsScreen:
         text_shadow(surface, "AJUSTES", self.title_font, (255, 225, 110), (cx, 150))
 
         self.volume_selector.draw(surface)
-        self.fullscreen_btn.draw(surface)
+        self.screen_selector.draw(surface)
         self.back_btn.draw(surface)
+
+
+class ModeSelect:
+    def __init__(self, menu_config):
+        pass

@@ -1,6 +1,6 @@
 import pygame
 
-WINDOW_WIDTH = 1800
+WINDOW_WIDTH = 1920
 WINDOW_HEIGHT = 1080
 FPS = 60
 TITLE = "Puntos Suspensivos"
@@ -26,17 +26,22 @@ BULLET_FRAMES = [f"Source/Sprites/Objects/bullet_{i}.png" for i in range(1, 5)]
 EXPLOSION_FRAMES = [f"Source/Sprites/Objects/explosion_{i}.png" for i in range(1, 7)]
 
 
-MAP_DEFAULT = "Source/Sprites/Map/MapDefault.tmx"
-MAP_DESERT = "Source/Sprites/Map/MapDesert.tmx"
-MAP_FACTORY = "Source/Sprites/Map/MapFactory.tmx"
+MUSIC = {
+    "menu_music": "Source/SFX/piano_menu_loop.wav",
+    "pvp_music": "Source/SFX/piano_pvp_loop.wav",
+    "infinito_music": "Source/SFX/piano_infinito_loop.wav",
+}
 
+MAP_PREVIEWS = {
+    "default": "Source/Sprites/Map/MapDefault.png",
+    "desert": "Source/Sprites/Map/MapDesert.png",
+    "factory": "Source/Sprites/Map/MapFactory.png",
+}
 MAPS = {
     "default": "Source/Sprites/Map/MapDefault.tmx",
     "desert": "Source/Sprites/Map/MapDesert.tmx",
     "factory": "Source/Sprites/Map/MapFactory.tmx",
 }
-CURRENT_MAP = MAP_FACTORY
-
 
 GUISPRITES = {
     "b_blue": "Source/Sprites/GUI/btn_blue.png",

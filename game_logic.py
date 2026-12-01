@@ -91,8 +91,7 @@ class Bullet(pygame.sprite.Sprite):
                 return
 
         if not (
-            0 <= self.pos.x <= st.WINDOW_WIDTH
-            and 0 <= self.pos.y <= st.WINDOW_HEIGHT
+            0 <= self.pos.x <= st.WINDOW_WIDTH and 0 <= self.pos.y <= st.WINDOW_HEIGHT
         ):
             self.kill()
 
@@ -316,9 +315,7 @@ class Player(pygame.sprite.Sprite):
 
     def draw_shield(self, surface):
         if self.has_shield:
-            pygame.draw.circle(
-                surface, (90, 210, 255), self.hitbox.center, 44, width=3
-            )
+            pygame.draw.circle(surface, (90, 210, 255), self.hitbox.center, 44, width=3)
 
     def apply_remote_input(self, data, bullets_group=None):
         """Aplica controles recibidos por LAN: {dx, dy, aim, shoot, dash, special}."""
@@ -400,9 +397,9 @@ class Player(pygame.sprite.Sprite):
 
             while self.path:
                 next_point = pygame.math.Vector2(self.path[0])
-                if (next_point - pygame.math.Vector2(self.hitbox.center)).length() <= max(
-                    self.movement.speed, 6
-                ):
+                if (
+                    next_point - pygame.math.Vector2(self.hitbox.center)
+                ).length() <= max(self.movement.speed, 6):
                     self.path.pop(0)
                 else:
                     break
@@ -478,7 +475,9 @@ class GameSession:
         self.mode = mode.lower()
         self.bot_difficulty = bot_difficulty.lower()
 
-        map_path = st.MAPS.get(self.map_name, st.MAP_DEFAULT)
+        # CAMBIO: Se reemplazo la variable CURRENT_MAP por la MAPS la cual es un diccionario que contiene todos los
+        # mapas y que recive "default", "desert", "factory"
+        map_path = st.MAPS.get(self.map_name, st.MAPS[map_name])
         tmx_data = load_pygame(map_path)
         self.map_surface = self.map_manager.render_map(tmx_data, st.SCALED_MAP)
         self.walls, self.spawnp1, self.spawnp2 = self.map_manager.get_map_data(

@@ -2,14 +2,12 @@ import sys
 import pygame
 import config as st
 from game_logic import GameSession
+from gui import *
 
 # config en general wiwiwi
 
 pygame.init()
-screen = pygame.display.set_mode(
-    (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SCALED | pygame.RESIZABLE
-)
-pygame.display.set_caption(st.TITLE)
+screen = set_display()
 
 # aqui esta todo lo de sesion inicial y la fuente del marcador
 
