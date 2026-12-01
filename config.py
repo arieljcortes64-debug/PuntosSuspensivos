@@ -49,6 +49,7 @@ GUISPRITES = {
     "icon_guns": "Source/Sprites/GUI/icon_guns.png",
     "icon_Lan": "Source/Sprites/GUI/icon_bars.png",
     "tittle": "Source/Sprites/GUI/Tittle.png",
+    "bg": "Source/Sprites/GUI/BG_MainMenu.jpg",
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"
@@ -108,4 +109,3 @@ DEFAULT_P2_CONTROLS = {
     "dash": pygame.K_RSHIFT,
     "special": pygame.K_RCTRL,
 }
-

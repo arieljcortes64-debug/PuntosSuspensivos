@@ -177,6 +177,9 @@ class MainMenu:
         self.tittle_img = scale_to_width(load_image(st.GUISPRITES["tittle"]), 700)
         self.tittle_rect = self.tittle_img.get_rect(center=(cx, 210))
 
+        self.bg_img = scale_to_width(load_image(st.GUISPRITES["bg"]), 1920)
+        self.bg_rect = self.bg_img.get_rect()
+
         self.buttons = [
             UiButton("Jugar", center=(cx, 490), style="b_gold", action="mode_select"),
             UiButton("Controles", center=(cx, 620), style="b_blue", action="controls"),
@@ -196,6 +199,7 @@ class MainMenu:
 
     def draw(self, surface):
         surface.fill((22, 25, 34))
+        surface.blit(self.bg_img, self.bg_rect)
         surface.blit(self.tittle_img, self.tittle_rect)
         for btn in self.buttons:
             btn.draw(surface)

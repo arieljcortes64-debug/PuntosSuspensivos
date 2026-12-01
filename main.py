@@ -7,8 +7,7 @@ from game_logic import GameSession
 
 pygame.init()
 screen = pygame.display.set_mode(
-    (st.WINDOW_WIDTH, st.WINDOW_HEIGHT),
-    pygame.SCALED | pygame.RESIZABLE
+    (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SCALED | pygame.RESIZABLE
 )
 pygame.display.set_caption(st.TITLE)
 
@@ -25,7 +24,7 @@ while True:
             pygame.quit()
             sys.exit()
 
-    # aqui solo estaran las pruebas para el menu, luego podremos hacer call directo al load match
+        # aqui solo estaran las pruebas para el menu, luego podremos hacer call directo al load match
 
         if event.type == pygame.KEYDOWN:
             # 1 = default, 2 = desert, 3 = factory
@@ -41,9 +40,11 @@ while True:
             elif event.key == pygame.K_F1:
                 session.load_match(session.map_name, "bot", session.bot_difficulty)
             elif event.key == pygame.K_F2:
-                session.load_match(session.map_name, "1v1_local", session.bot_difficulty)
+                session.load_match(
+                    session.map_name, "1v1_local", session.bot_difficulty
+                )
             elif event.key == pygame.K_F3:
-                    session.load_match(session.map_name, "hordas", session.bot_difficulty)
+                session.load_match(session.map_name, "hordas", session.bot_difficulty)
 
             # selector de dificultades: f5=facil f6=medio f7=dificil
 
