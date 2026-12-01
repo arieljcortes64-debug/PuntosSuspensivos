@@ -1,3 +1,5 @@
+import pygame
+
 WINDOW_WIDTH = 1800
 WINDOW_HEIGHT = 1080
 FPS = 60
@@ -50,3 +52,60 @@ GUISPRITES = {
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"
+
+# Jugador, Bots y Drops
+PLAYER_SIZE = (80, 80)
+PLAYER_HITBOX_SHRINK = (-32, -32)
+
+BOT_DIFFICULTIES = {
+    "facil": {
+        "speed_mult": 0.45,
+        "shoot_cooldown": 1300,
+        "aim_spread": 18,
+        "keep_distance": 320,
+        "dodge_chance": 0.15,
+    },
+    "medio": {
+        "speed_mult": 0.65,
+        "shoot_cooldown": 800,
+        "aim_spread": 8,
+        "keep_distance": 250,
+        "dodge_chance": 0.45,
+    },
+    "dificil": {
+        "speed_mult": 0.85,
+        "shoot_cooldown": 480,
+        "aim_spread": 2,
+        "keep_distance": 190,
+        "dodge_chance": 0.80,
+    },
+}
+
+DROP_TYPES = {
+    "shield": {"color": (90, 210, 255)},
+    "crossbow": {"color": (255, 165, 50)},
+}
+
+# Controles
+DEFAULT_P1_CONTROLS = {
+    "left": pygame.K_a,
+    "right": pygame.K_d,
+    "up": pygame.K_w,
+    "down": pygame.K_s,
+    "shoot": pygame.K_SPACE,
+    "shoot_mouse": 0,
+    "dash": pygame.K_q,
+    "special": pygame.K_e,
+}
+
+DEFAULT_P2_CONTROLS = {
+    "left": pygame.K_LEFT,
+    "right": pygame.K_RIGHT,
+    "up": pygame.K_UP,
+    "down": pygame.K_DOWN,
+    "shoot": pygame.K_RETURN,
+    "shoot_mouse": None,
+    "dash": pygame.K_RSHIFT,
+    "special": pygame.K_RCTRL,
+}
+
