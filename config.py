@@ -13,17 +13,55 @@ HEARTHS = 3
 SCALED_MAP = 7
 
 SKINDEFAULT = "Source/Sprites/Player/tank_body_1.png"
-SKINDESERT = 0
-SKINFACTORY = 0
-SKINENEMY = 0
+SKINDESERT = "Source/Sprites/Player/tank_body_desert_1.png"
+SKINFACTORY = "Source/Sprites/Player/tank_body_future_1.png"
+SKINJUNGLE = "Source/Sprites/Player/tank_body_jungle_1.png"
+SKINENEMY = "Source/Sprites/Player/tank_body_carmesi_1.png"
 
 PLAYERSPRITE1 = SKINDEFAULT
-PLAYERSPRITE2 = SKINDEFAULT
+PLAYERSPRITE2 = SKINENEMY
 
 TANKBODY_FRAMES = [f"Source/Sprites/Player/tank_body_{i}.png" for i in range(1, 5)]
 TANKTURRET_FRAMES = [f"Source/Sprites/Player/tank_turret_{i}.png" for i in range(1, 5)]
-BULLET_FRAMES = [f"Source/Sprites/Objects/bullet_{i}.png" for i in range(1, 5)]
-EXPLOSION_FRAMES = [f"Source/Sprites/Objects/explosion_{i}.png" for i in range(1, 7)]
+
+TANK_SKINS = {
+    "default": {
+        "body": [f"Source/Sprites/Player/tank_body_{i}.png" for i in range(1, 5)],
+        "turret": [f"Source/Sprites/Player/tank_turret_{i}.png" for i in range(1, 5)],
+    },
+    "desert": {
+        "body": [
+            f"Source/Sprites/Player/tank_body_desert_{i}.png" for i in range(1, 5)
+        ],
+        "turret": [
+            f"Source/Sprites/Player/tank_turret_desert_{i}.png" for i in range(1, 5)
+        ],
+    },
+    "future": {
+        "body": [
+            f"Source/Sprites/Player/tank_body_future_{i}.png" for i in range(1, 5)
+        ],
+        "turret": [
+            f"Source/Sprites/Player/tank_turret_future_{i}.png" for i in range(1, 5)
+        ],
+    },
+    "jungle": {
+        "body": [
+            f"Source/Sprites/Player/tank_body_jungle_{i}.png" for i in range(1, 5)
+        ],
+        "turret": [
+            f"Source/Sprites/Player/tank_turret_jungle_{i}.png" for i in range(1, 5)
+        ],
+    },
+    "carmesi": {
+        "body": [
+            f"Source/Sprites/Player/tank_body_carmesi_{i}.png" for i in range(1, 5)
+        ],
+        "turret": [
+            f"Source/Sprites/Player/tank_turret_carmesi_{i}.png" for i in range(1, 5)
+        ],
+    },
+}
 
 
 MUSIC = {
@@ -55,6 +93,10 @@ GUISPRITES = {
     "icon_Lan": "Source/Sprites/GUI/icon_bars.png",
     "tittle": "Source/Sprites/GUI/Tittle.png",
     "bg": "Source/Sprites/GUI/BG_MainMenu.jpg",
+    "p1_controls": "Source/Sprites/GUI/player1_controls.png",
+    "p2_controls": "Source/Sprites/GUI/player2_controls.png",
+    "lan_controls": "Source/Sprites/GUI/lan_controls.png",
+    "select_bg": "Source/Sprites/GUI/select_menu_bg.jpg",
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"

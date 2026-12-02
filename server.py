@@ -10,26 +10,29 @@ estado_inicial = {
     "jugador_asignado": 2,
     "jugadores": {
         "1": {"x": 150, "y": 540, "vidas": 3},
-        "2": {"x": 1650, "y": 540, "vidas": 3}
-        }
+        "2": {"x": 1650, "y": 540, "vidas": 3},
+    },
 }
 
 conectado = True
+
 
 def obtener_ip_lan():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
-            return s.getsocketname()[0]
+            return s.getsockname()[0]
     except OSError:
         try:
             return socket.gethostbyname(socket.gethostname())
         except OSError:
             return "127.0.0.1"
 
+
 def enviar_mensaje(sock, datos):
     mensaje = (json.dumps(datos) + "\n").encode("utf-8")
     sock.sendall(mensaje)
+
 
 def escuchar_cliente(conn):
     global conectado
@@ -57,6 +60,7 @@ def escuchar_cliente(conn):
             print("\n[SERVIDOR] Se perdió la conecxión con el Jugador 2.")
             conectado = False
 
+
 def iniciar_servidor():
     global conectado
     servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -68,7 +72,9 @@ def iniciar_servidor():
         servidor.listen(1)
 
         ip_lan = obtener_ip_lan()
-        print(f"[SERVIDOR - JUGADOR 1] Escuchando en {ip_lan}: {PORT} (o 127.0.0.1 en esta PC)")
+        print(
+            f"[SERVIDOR - JUGADOR 1] Escuchando en {ip_lan}: {PORT} (o 127.0.0.1 en esta PC)"
+        )
         print("[SERVIDOR] Esperando conexión del Jugador 2...")
 
         conn, addr = servidor.accept()
@@ -77,10 +83,14 @@ def iniciar_servidor():
         enviar_mensaje(conn, estado_inicial)
         print("[SERVIDOR] Estado inicial enviado al Jugador 2.")
 
-        hilo_receptor = threading.Thread(target=escuchar_cliente, args=(conn,), daemon=True)
+        hilo_receptor = threading.Thread(
+            target=escuchar_cliente, args=(conn,), daemon=True
+        )
         hilo_receptor.start()
 
-        print("[SERVIDOR] Escribe una acción de prueba (ej: W, A, S, D, DISPARO) o 'salir':")
+        print(
+            "[SERVIDOR] Escribe una acción de prueba (ej: W, A, S, D, DISPARO) o 'salir':"
+        )
         while conectado:
             accion = input("Jugador 1 >").strip()
             if not conectado:
@@ -100,6 +110,7 @@ def iniciar_servidor():
             conn.close()
         servidor.close()
         print("[SERVIDOR] Sockets cerrados correctamente.")
+
 
 if __name__ == "__main__":
     iniciar_servidor()
