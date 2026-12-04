@@ -46,6 +46,38 @@ def text_shadow(surface, text, font, color, center, offset=(3, 3)):
     surface.blit(text_surface, text_rect)
 
 
+_SELECT_BG_CACHE = None
+
+
+def get_select_bg():
+    global _SELECT_BG_CACHE
+    if _SELECT_BG_CACHE is not None:
+        return _SELECT_BG_CACHE
+
+    bg_path = st.GUISPRITES.get("select_bg")
+    if bg_path and os.path.exists(bg_path):
+        bg = pygame.image.load(bg_path).convert()
+        bg = pygame.transform.scale(bg, (st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
+        overlay = pygame.Surface((st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((10, 13, 22, 135))
+        bg.blit(overlay, (0, 0))
+        _SELECT_BG_CACHE = bg
+    else:
+        bg = pygame.Surface((st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
+        bg.fill((22, 25, 34))
+        _SELECT_BG_CACHE = bg
+    return _SELECT_BG_CACHE
+
+
+def rotated_pivot(surface, image, pivot_pos, angle, pivot_dy=0):
+    offset = pygame.math.Vector2(0, -pivot_dy).rotate(-angle)
+    rotated_img = pygame.transform.rotate(image, angle)
+    rect = rotated_img.get_rect(
+        center=(pivot_pos[0] + offset.x, pivot_pos[1] + offset.y)
+    )
+    surface.blit(rotated_img, rect)
+
+
 @dataclass
 class MenuConfig:
     map_name: str = "factory"
@@ -53,6 +85,8 @@ class MenuConfig:
     bot_difficulty: str = "medio"
     music_volume: float = 0.5
     fullscreen: bool = False
+    p1_skin: str = "default"
+    p2_skin: str = "carmesi"
 
 
 class UiButton:
@@ -248,7 +282,7 @@ class ControlsScreen:
 
     def draw(self, surface):
         cx = st.WINDOW_WIDTH // 2
-        surface.fill((22, 25, 34))
+        surface.blit(get_select_bg(), (0, 0))
         text_shadow(surface, "CONTROLES", self.title_font, (255, 225, 110), (cx, 130))
 
         surface.blit(self.p1_img, self.p1_rect)
@@ -316,7 +350,7 @@ class SettingsScreen:
 
     def draw(self, surface):
         cx = st.WINDOW_WIDTH // 2
-        surface.fill((22, 25, 34))
+        surface.blit(get_select_bg(), (0, 0))
         text_shadow(surface, "AJUSTES", self.title_font, (255, 225, 110), (cx, 150))
 
         self.volume_selector.draw(surface)
@@ -386,16 +420,24 @@ class ModeSelect:
 
         self.back_btn = UiButton(
             "Volver",
-            center=(700, 920),
-            size=(340, 95),
+            center=(580, 920),
+            size=(320, 95),
             style="b_red",
             action="main_menu",
         )
 
+        self.skins_btn = UiButton(
+            "Skins",
+            center=(960, 920),
+            size=(300, 95),
+            style="b_blue",
+            action="skin_select",
+        )
+
         self.start_btn = UiButton(
             "Iniciar Juego",
-            center=(1220, 920),
-            size=(440, 105),
+            center=(1370, 920),
+            size=(420, 105),
             style="b_gold",
             font_size=30,
             action="start_match",
@@ -423,6 +465,7 @@ class ModeSelect:
         if self.mode_selector.value in ("bot", "hordas"):
             self.difficult.update(mouse_pos)
         self.back_btn.update(mouse_pos)
+        self.skins_btn.update(mouse_pos)
         self.start_btn.update(mouse_pos)
 
     def handle_event(self, event):
@@ -439,6 +482,8 @@ class ModeSelect:
 
         if self.back_btn.is_clicked(event):
             return self.back_btn.action
+        if self.skins_btn.is_clicked(event):
+            return self.skins_btn.action
         if self.start_btn.is_clicked(event):
             self.sync_configuration()
             return self.start_btn.action
@@ -446,7 +491,7 @@ class ModeSelect:
 
     def draw(self, surface):
         cx = st.WINDOW_WIDTH // 2
-        surface.fill((23, 23, 23))
+        surface.blit(get_select_bg(), (0, 0))
         text_shadow(
             surface,
             "Seleccion el modo",
@@ -494,45 +539,148 @@ class ModeSelect:
             )
 
         self.back_btn.draw(surface)
+        self.skins_btn.draw(surface)
         self.start_btn.draw(surface)
 
 
-if __name__ == "__main__":
-    import sys
+class SkinSelector:
+    SKIN_OPTIONS = [
+        ("default", "Clásico"),
+        ("desert", "Desierto"),
+        ("future", "Futuro"),
+        ("jungle", "Jungla"),
+        ("carmesi", "Carmesí"),
+    ]
 
-    pygame.init()
-    screen = set_display()
-    clock = pygame.time.Clock()
+    def __init__(self, menu_config):
+        self.config = menu_config
+        self.tittle_font = get_font(54)
+        self.header_font = get_font(32)
+        self.preview_angre = 0.0
 
-    menu_config = MenuConfig()
-    screens = {
-        "main_menu": MainMenu(),
-        "mode_select": ModeSelect(menu_config),
-        "controls": ControlsScreen(),
-        "settings": SettingsScreen(menu_config),
-    }
-    current_state = "main_menu"
+        self.left_x = 540
+        self.right_x = 1380
 
-    while True:
-        mouse_pos = pygame.mouse.get_pos()
-        active_screen = screens[current_state]
+        self.skin_previews = {}
+        for k, paths in st.TANK_SKINS.items():
+            raw_body = load_image(paths["body"][0])
+            body_crop = raw_body.subsurface(raw_body.get_bounding_rect()).copy()
+            body = scale_to_width(body_crop, 150)
 
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
+            turrew_w = paths.get("turret_width", 215)
 
-            action = active_screen.handle_event(event)
-            if action == "quit":
-                pygame.quit()
-                sys.exit()
-            elif action == "start_match":
-                print("Config elegida para GameSession:", menu_config)
-            elif action in screens:
-                current_state = action
+            turret = scale_to_width(load_image(paths["turret"][0]), turrew_w)
+            pivot_dy = int(turret.get_height() * paths.get("turret_pivot_y", 0.23))
 
-        active_screen.update(mouse_pos)
-        active_screen.draw(screen)
+            tank_surf = pygame.Surface((320, 320), pygame.SRCALPHA)
+            tank_center = (160, 160)
+            tank_surf.blit(body, body.get_rect(center=tank_center))
+            tank_surf.blit(
+                turret,
+                turret.get_rect(center=(tank_center[0], tank_center[1] - pivot_dy)),
+            )
+            self.skin_previews[k] = tank_surf
 
-        pygame.display.update()
-        clock.tick(st.FPS)
+        self.p1_selector = UiSelector(
+            label="Skin Jugador 1",
+            options=self.SKIN_OPTIONS,
+            center=(self.left_x, 730),
+            width=560,
+        )
+        self.p1_selector.set_value(self.config.p1_skin)
+
+        self.p2_selector = UiSelector(
+            label="Skin Jugador 2 / Bot",
+            options=self.SKIN_OPTIONS,
+            center=(self.right_x, 730),
+            width=560,
+        )
+        self.p2_selector.set_value(self.config.p2_skin)
+
+        self.back_btn = UiButton(
+            "Volver",
+            center=(st.WINDOW_WIDTH // 2, 920),
+            size=(340, 95),
+            style="b_red",
+            action="mode_select",
+        )
+
+    def draw_tank_preview(self, surface, skin_key, center):
+        pygame.draw.circle(surface, (20, 26, 38), center, 135)
+        pygame.draw.circle(surface, (255, 215, 90), center, 135, width=3)
+
+        tank_surf = self.skin_previews[skin_key]
+        rotated = pygame.transform.rotate(tank_surf, self.preview_angre)
+        surface.blit(rotated, rotated.get_rect(center=center))
+
+    def update(self, mouse_pos):
+        self.preview_angre = (self.preview_angre + 1.0) % 360
+        self.p1_selector.update(mouse_pos)
+        self.p2_selector.update(mouse_pos)
+        self.back_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            return "mode select"
+        if self.p1_selector.handle_event(event):
+            self.config.p1_skin = self.p1_selector.value
+        if self.p2_selector.handle_event(event):
+            self.config.p2_skin = self.p2_selector.value
+
+        if self.back_btn.is_clicked(event):
+            return self.back_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(get_select_bg(), (0, 0))
+        text_shadow(
+            surface, "Selección de Skins", self.tittle_font, (255, 225, 110), (cx, 120)
+        )
+        text_shadow(
+            surface, "Jugador 1", self.header_font, (120, 200, 255), (self.left_x, 260)
+        )
+
+        self.draw_tank_preview(surface, self.p1_selector.value, (self.left_x, 470))
+        self.p1_selector.draw(surface)
+
+        text_shadow(
+            surface,
+            "Jugador 2 / Bot",
+            self.header_font,
+            (255, 150, 120),
+            (self.right_x, 260),
+        )
+
+        self.draw_tank_preview(surface, self.p2_selector.value, (self.right_x, 470))
+        self.p2_selector.draw(surface)
+
+        self.back_btn.draw(surface)
+
+
+class LanLobbyScreen:
+    def __init__(self, menu_config):
+        self.config = menu_config
+        self.tittle_font = get_font(54)
+        self.label_font = get_font(28)
+        self.ip_font = get_font(34)
+        self.status_font = get_font(24)
+
+        cx = st.WINDOW_WIDTH // 2
+        self.local_ip = ModeSelect.detect_localIP()
+        self.status_text = "Listo para conectar (Port: 5000)"
+        self.status_color = (180, 210, 255)
+        self.ip_active = False
+
+        self.role_select = UiSelector(
+            label="Rol en la Red LAN",
+            options=[("host", "Crear Sala"), ("client", "Unirse")],
+            center=(cx, 300),
+            width=640,
+        )
+
+        self.role_select.set_value(self.config.lan_role)
+        self.ip_box = pygame.Rect(0, 0, 520, 74)
+        self.ip_box.center = (cx, 530)
+
+        self.connect_btn = UiButton("Crear Sala", center=(cx + 220, 820), size=(380))

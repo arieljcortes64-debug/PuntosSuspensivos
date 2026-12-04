@@ -21,7 +21,7 @@ def play_music(track_key, volume):
     path = st.MUSIC.get(track_key)
     if path and os.path.exists(path):
         try:
-            if not pygame.mixer.init():
+            if not pygame.mixer.get_init():
                 pygame.mixer.init()
             pygame.mixer.music.load(path)
             pygame.mixer.music.set_volume(volume)
@@ -37,6 +37,7 @@ menu_config = MenuConfig()
 screens = {
     "main_menu": MainMenu(),
     "mode_select": ModeSelect(menu_config),
+    "skin_select": SkinSelector(menu_config),
     "controls": ControlsScreen(),
     "settings": SettingsScreen(menu_config),
 }

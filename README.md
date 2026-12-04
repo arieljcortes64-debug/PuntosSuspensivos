@@ -12,8 +12,11 @@ Juego de batalla de tanques para dos jugadores con modo local y, más adelante, 
 
 ## Cómo ejecutarlo
 
-Requiere Python 3. Desde la carpeta del repositorio:
+Requiere Python 3. Desde la carpeta del repositorio, instala las dependencias y ejecuta el juego:
 
+```bash
+pip install -r requirements.txt
+python main.py
 ```
 python juego.py          (menú)
 python game_logic.py     (validación de la jugada y fin de la partida)
@@ -21,13 +24,17 @@ python game_logic.py     (validación de la jugada y fin de la partida)
 
 ## Estructura del repositorio
 
-| Archivo | Qué hace | Estado |
+| Archivo / Carpeta | Qué hace | Estado |
 |---|---|---|
-| `juego.py` | [Menú que se repite hasta «Salir» (parte de DF1)] | [Terminado / Iniciado] |
-| `game_logic.py` | [Validación de la jugada (DF2) y fin de la partida (DF3)] | [Terminado / Iniciado] |
-| `server.py` | [Comentario con lo que hará el servidor (Jugador 1)] | [Pendiente] |
-| `client.py` | [Comentario con lo que hará el cliente (Jugador 2)] | [Pendiente] |
-| `diseno/` | Diagramas `.rap` de la Fase 2 | [Subido] |
+| `main.py` | Punto de entrada, máquina de estados (menús, partida y pantalla de victoria) y gestión de música | Terminado |
+| `gui.py` | Componentes de interfaz (`UiButton`, `UiSelector`), `MainMenu`, `ModeSelect`, `ControlsScreen`, `SettingsScreen` y `VictoryScreen` | Terminado |
+| `game_logic.py` | Lógica completa de combate (`Movement`, `Bullet`, `DropOrb`, `Player`, `GameSession`, `Pathfinder` A* para bots) | Terminado |
+| `config.py` | Configuración centralizada: resolución, controles, dificultades, skins, mapas, sprites GUI y pistas de audio | Terminado |
+| `additions.py` | Carga y renderizado de mapas `.tmx` (`mapping`) y carga de frames (`render_frames`) | Terminado |
+| `server.py` | Prototipo de servidor TCP en red LAN (Jugador 1) | En desarrollo |
+| `client.py` | Prototipo de cliente TCP en red LAN (Jugador 2) | En desarrollo |
+| `Source/` | Sprites (tanques, mapas, GUI, objetos), tipografía (`VCR_OSD_MONO.ttf`) y música de fondo | Subido |
+| `Diseño/` | Diagramas de flujo de la Fase 2 | Subido |
 
 ## Del diseño al código
 
@@ -39,11 +46,12 @@ python game_logic.py     (validación de la jugada y fin de la partida)
 
 ## Video explicativo
 
-https://youtu.be/cdKMOh7wlWk
+Fase 3 - https://youtu.be/cdKMOh7wlWk
+Fase 4 - https://youtu.be/-1-aN82FgBQ
 
 ## Licencia
 
-Este proyecto se distribuye bajo la licencia [MIT]. El texto completo está en el archivo `LICENSE`.
+Este proyecto se distribuye bajo la licencia **MIT**. El texto completo está en el archivo `LICENSE`.
 
 ## Declaración de autoría
 
@@ -54,7 +62,11 @@ citados en la sección «Créditos».
 
 | Recurso (código, librería, imagen…) | Autor o fuente | Dónde se usa | Licencia |
 |---|---|---|---|
-| [...] | [...] | [...] | [...] |
+| **Minimap Pack (1.0)** (tilesets de mapas) | Kenney ([www.kenney.nl](https://www.kenney.nl)) | Mapas `.tmx` y tilesets en `Source/Sprites/Map/` | Creative Commons Zero ([CC0 1.0](http://creativecommons.org/publicdomain/zero/1.0/)) |
+| **Canción original *"Puntos Suspensivos"*** | Robe (Roberto Iniesta) | Inspiración y melodía base de los bucles instrumentales de piano en `Source/SFX/` (`piano_menu_loop.wav`, `piano_pvp_loop.wav`, `piano_infinito_loop.wav`) | Derechos de autor del artista original (uso estrictamente académico sin fines de lucro) |
+| Sprites de tanques, skins, proyectiles, explosiones y GUI | Generados con **Gemini Flow** y editados por el equipo | `Source/Sprites/Player/`, `Source/Sprites/Objects/`, `Source/Sprites/GUI/` | Generados para el proyecto |
+| Tipografía `VCR_OSD_MONO.ttf` | Riciery Leal | Textos y botones en `Source/Fonts/VCR_OSD_MONO.ttf` | Freeware / uso libre |
+| `pygame-ce` y `PyTMX` | Comunidad Pygame-CE / PyTMX | Motor gráfico, audio y carga de mapas `.tmx` | LGPL |
 
 ### Uso de IA
 
@@ -62,5 +74,5 @@ citados en la sección «Créditos».
 
 | Herramienta | Para qué la usamos | Qué revisamos o cambiamos nosotros |
 |---|---|---|
-| Antigravity | Se uso para entender de mejor forma como funcionaba GitHub y como funcionaba una licencia MIT| Se creó un archivo LICENSE mediante una plantilla en GitHub al crear el repositorio |
-| Antigravity | Consultar porque ciertos errores sucedian dentro del código del archivo game_logic.py y como solucionarlos para adaptarse a los diagramas 2 y 3| Se entendio cada uno de los errores y los cambios que estos requerian para solucionarse y se los realizó dentro del código para luego ir probando que el programa funcione correctamente y valide cada una de las entradas del jugador. |
+| **Antigravity** (agente de programación) | Actuó como guía y profesor de programación paso a paso: nos ayudó a entender GitHub y la licencia MIT, planificar la arquitectura de la interfaz por bloques, revisar commits del equipo, detectar y explicar errores de sintaxis y lógica en `game_logic.py`, `gui.py` y `main.py`. | El equipo intentó escribir el código a mano siguiendo las explicaciones bloque por bloque para entender realmente cómo funcionaba cada clase (`UiButton`, `UiSelector`, `MainMenu`, `ModeSelect`, `SettingsScreen`, `VictoryScreen`), probando cada cambio en local y ajustando posiciones, sprites y textos a nuestro diseño. |
+| **Gemini Flow** | Generación de los sprites visuales del juego (cuerpos y torretas de tanques con distintas skins, botones, corazones, iconos, pantallas de controles y fondos de menú). | Revisamos, seleccionamos, recortamos, renombramos e integramos manualmente los archivos generados dentro de `Source/Sprites/` y `config.py`. |
