@@ -155,6 +155,5 @@ while True:
         active_screen = screens[current_state]
         active_screen.update(mouse_pos)
         active_screen.draw(screen)
-
     pygame.display.update()
     clock.tick(st.FPS)

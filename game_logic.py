@@ -3,6 +3,7 @@ import math
 import random
 import pygame
 from pytmx.util_pygame import load_pygame
+import os
 
 import config as st
 from additions import mapping
@@ -97,24 +98,42 @@ class Bullet(pygame.sprite.Sprite):
 
 
 class DropOrb(pygame.sprite.Sprite):
-    """Orbe que aparece en una casilla libre del mapa y otorga un poder al tocarlo."""
-
-    def __init__(self, pos, drop_type=None):
+    def __init__(self, pos, drop_type=None, size=(32, 32)):
         super().__init__()
-        self.drop_type = drop_type or random.choice(list(st.DROP_TYPES.keys()))
-        color = st.DROP_TYPES[self.drop_type]["color"]
+        if drop_type is None:
+            names = list(st.DROP_TYPES.keys())
+            weights = [st.DROP_TYPES[k].get("weight", 1) for k in names]
+            self.drop_type = random.choices(names, weights=weights, k=1)[0]
+        else:
+            self.drop_type = drop_type
 
-        self.image = pygame.Surface((28, 28), pygame.SRCALPHA)
-        pygame.draw.circle(self.image, color, (14, 14), 12)
-        pygame.draw.circle(self.image, (255, 255, 255), (14, 14), 12, width=2)
+        cfg = st.DROP_TYPES[self.drop_type]
+        sprite_path = cfg.get("sprite")
+# aca para cuando tengamos las imagenes ya cargadas solo cambiamos esto
+        if sprite_path and os.path.exists(sprite_path):
+            raw = pygame.image.load(sprite_path).convert_alpha()
+            self.image = pygame.transform.scale(raw, size)
+        else:
+            self.image = pygame.Surface(size, pygame.SRCALPHA)
+            r = size[0] // 2
+            pygame.draw.circle(self.image, cfg["color"], (r, r), r)
+            pygame.draw.circle(self.image, (255, 255, 255), (r, r), r, width=2)
         self.rect = self.image.get_rect(center=pos)
-
+# si agregamos mas orbes, solo ponemos al final de esta con un elif y movemos el self.kill mas abajo
     def apply_to(self, player):
+        now = pygame.time.get_ticks()
         if self.drop_type == "shield":
             player.has_shield = True
         elif self.drop_type == "crossbow":
-            player.special_ammo += 2
+            player.special_ammo += 1
+        elif self.drop_type == "heal":
+            player.hearts = min(player.max_hearts, player.hearts + 1)
+        elif self.drop_type == "rapid_fire":
+            player.rapid_fire_until = now + 6000
+        elif self.drop_type == "speed":
+            player.speed_boost_until = now + 5000
         self.kill()
+
 
     @staticmethod
     def spawn_random(walls, drops_group, max_drops=3):
@@ -192,6 +211,9 @@ class Player(pygame.sprite.Sprite):
         self.special_ammo = 0
         self.special_cooldown = 600
         self.last_special_time = 0
+        self.base_shoot_cooldown = self.shoot_cooldown
+        self.rapid_fire_until = 0
+        self.speed_boost_until = 0
 
         # Configuración de IA si es bot
         self.bot_config = st.BOT_DIFFICULTIES.get(
@@ -201,18 +223,23 @@ class Player(pygame.sprite.Sprite):
         self.last_path_time = 0
         self.strafe_dir = random.choice((-1, 1))
         self.last_strafe_change = 0
+        
         if self.control_mode == "bot":
-            self.movement.speed = speed * self.bot_config["speed_mult"]
-            self.shoot_cooldown = self.bot_config["shoot_cooldown"]
+            self.base_speed = speed * self.bot_config["speed_mult"]
+            self.base_shoot_cooldown = self.bot_config["shoot_cooldown"]
 
     def aim_at(self, target_pos):
         player_pos = pygame.math.Vector2(self.hitbox.center)
         direction = pygame.math.Vector2(target_pos) - player_pos
         if direction.length_squared() > 0:
-            self.aim_direction = direction.normalize()
-            angle = math.degrees(math.atan2(-direction.y, direction.x))
-            self.image = pygame.transform.rotate(self.original_image, angle)
-            self.rect = self.image.get_rect(center=self.hitbox.center)
+            self._set_aim_direction(direction.normalize())
+
+    def _set_aim_direction(self, direction):
+        self.aim_direction = direction
+        angle = math.degrees(math.atan2(-direction.y, direction.x))
+        self.image = pygame.transform.rotate(self.original_image, angle)
+        self.rect = self.image.get_rect(center=self.hitbox.center)
+
 
     def _step_dash(self):
         """Si el tanque está en medio de un dash, aplica el impulso y devuelve True."""
@@ -235,7 +262,7 @@ class Player(pygame.sprite.Sprite):
 
     def shoot(self, bullets_group, spread_deg=0):
         now = pygame.time.get_ticks()
-        if now - self.last_shot_time < self.shoot_cooldown:
+        if now - self.last_shot_time < self._current_shoot_cooldown():
             return
         self.last_shot_time = now
 
@@ -297,6 +324,9 @@ class Player(pygame.sprite.Sprite):
         self.has_shield = False
         self.special_ammo = 0
         self.dash_until = 0
+        self.rapid_fire_until = 0
+        self.speed_boost_until = 0
+        self.movement.speed = self.base_speed
         players_group.add(self)
 
     def draw_hearts(self, surface, pos=None):
@@ -321,6 +351,7 @@ class Player(pygame.sprite.Sprite):
 
     def apply_remote_input(self, data, bullets_group=None):
         """Aplica controles recibidos por LAN: {dx, dy, aim, shoot, dash, special}."""
+        self.movement.speed = self.current_speed()
         if data.get("dash"):
             self.start_dash()
 
@@ -370,6 +401,7 @@ class Player(pygame.sprite.Sprite):
             return
 
         now = pygame.time.get_ticks()
+        self.movement.speed = self.current_speed()
 
         if self._step_dash():
             self.aim_at(target.hitbox.center)
@@ -433,6 +465,7 @@ class Player(pygame.sprite.Sprite):
                 self.apply_remote_input(remote_data, bullets_group)
 
         else:  # Modo local
+            self.movement.speed = self.current_speed()
             if not self._step_dash():
                 self.movement.move_player()
 
@@ -443,7 +476,7 @@ class Player(pygame.sprite.Sprite):
                 ) - pygame.math.Vector2(game_offset)
                 self.aim_at(mouse_pos)
             else:
-                self.rect.center = self.hitbox.center
+                self._set_aim_direction(self.movement.last_move_dir)
 
             if bullets_group is not None:
                 keys = pygame.key.get_pressed()
@@ -463,22 +496,35 @@ class Player(pygame.sprite.Sprite):
                 )
                 if wants_to_shoot:
                     self.shoot(bullets_group)
+    def current_speed(self):
+        mult = 1.35 if pygame.time.get_ticks() < self.speed_boost_until else 1.0
+        return self.base_speed * mult
+
+    def _current_shoot_cooldown(self):
+        mult = 0.5 if pygame.time.get_ticks() < self.rapid_fire_until else 1.0
+        return self.base_shoot_cooldown * mult
+
 
 
 class GameSession:
-    """Gestiona el mapa activo, las modalidades, los orbes y el estado de la partida."""
 
-    def __init__(self, map_name="desert", mode="bot", bot_difficulty="medio"):
+    def __init__(self, map_name="desert", mode="bot", bot_difficulty="medio", max_waves=None, rounds_to_win=st.ROUNDS_TO_WIN,):
         self.map_manager = mapping()
-        self.load_match(map_name, mode, bot_difficulty)
+        self.load_match(map_name, mode, bot_difficulty, max_waves, rounds_to_win)
 
-    def load_match(self, map_name="desert", mode="bot", bot_difficulty="medio"):
+    def load_match(self, map_name="desert", mode="bot", bot_difficulty="medio", max_waves=None, rounds_to_win=st.ROUNDS_TO_WIN):
         self.map_name = map_name.lower()
         self.mode = mode.lower()
         self.bot_difficulty = bot_difficulty.lower()
-
+        self.max_waves = max_waves
+        self.rounds_to_win = rounds_to_win
+        self.paused = False
+        self.match_over = False
+        self.winner = None
+        
         # CAMBIO: Se reemplazo la variable CURRENT_MAP por la MAPS la cual es un diccionario que contiene todos los
         # mapas y que recive "default", "desert", "factory"
+
         map_path = st.MAPS.get(self.map_name, st.MAPS[map_name])
         tmx_data = load_pygame(map_path)
         self.map_surface = self.map_manager.render_map(tmx_data, st.SCALED_MAP)
@@ -508,9 +554,6 @@ class GameSession:
         self.enemies = pygame.sprite.Group()
         self.players = pygame.sprite.Group(self.player1)
         self.wave = 1
-        self.rounds_to_win = 2
-        self.match_over = False
-        self.winner = None
 
         if self.mode == "1v1_local":
             self.player2 = Player(
@@ -545,6 +588,16 @@ class GameSession:
 
         elif self.mode == "hordas":
             self._spawn_wave()
+
+    def set_paused(self, value):
+        self.paused = bool(value)
+    def toggle_pause(self):
+        self.paused = not self.paused
+    def retry(self):
+        self.load_match(
+            self.map_name, self.mode, self.bot_difficulty, self.max_waves, self.rounds_to_win,
+        )
+
 
     def _spawn_wave(self):
         self.enemies.empty()
@@ -607,10 +660,10 @@ class GameSession:
                 player.respawn(self.players)
 
     def update(self, remote_data=None):
+        if self.paused or self.match_over:
+            return
         offset = self.game_rect.topleft
 
-        if self.match_over:
-            return
         if self.mode in ("1v1_local", "1v1_lan", "bot"):
             if self.player1.alive() and self.player2.alive():
                 self.player1.update(self.bullets, game_offset=offset)
@@ -623,6 +676,14 @@ class GameSession:
                 self.bullets.update()
                 self._handle_bullet_hits()
                 self._handle_drops()
+
+                if self.player1.score >= self.rounds_to_win:
+                    self.match_over = True
+                    self.winner = "Jugador 1"
+                elif self.player2.score >= self.rounds_to_win:
+                    self.match_over = True
+                    self.winner = "Bot" if self.mode == "bot" else "Jugador 2"
+
             else:
                 if self.player1.score >= self.rounds_to_win:
                     self.match_over = True
@@ -644,9 +705,13 @@ class GameSession:
                 self._handle_bullet_hits()
                 self._handle_drops()
                 if len(self.enemies) == 0:
-                    self.wave += 1
-                    self.player1.hearts = self.player1.max_hearts
-                    self._spawn_wave()
+                    if self.max_waves is not None and self.wave >= self.max_waves:
+                        self.match_over = True
+                        self.winner = "P1"
+                    else:
+                        self.wave += 1
+                        self.player1.hearts = self.player1.max_hearts
+                        self._spawn_wave()
             else:
                 self.match_over = True
                 self.winner = "Derrota"
@@ -663,7 +728,6 @@ class GameSession:
 
         screen.fill((30, 30, 30))
         screen.blit(self.game_surface, self.game_rect)
-
 
 class Pathfinder:
     """Búsqueda de rutas A* en 8 direcciones (con diagonales sin cortar esquinas)."""

@@ -7,6 +7,7 @@ TITLE = "Puntos Suspensivos"
 
 SPEED = 8
 HEARTHS = 3
+ROUNDS_TO_WIN = 3
 
 # Sprites
 
@@ -69,6 +70,33 @@ TANK_SKINS = {
     },
 }
 
+DROP_TYPES = {
+    "shield": {
+        "color": (90, 210, 255),
+        "sprite": "Source/Sprites/Drops/drop_shield.png",
+        "weight": 25,
+    },
+    "crossbow": {
+        "color": (255, 165, 50),
+        "sprite": "Source/Sprites/Drops/drop_crossbow.png",
+        "weight": 25,
+    },
+    "heal": {
+        "color": (80, 230, 110),
+        "sprite": "Source/Sprites/Drops/drop_heal.png",
+        "weight": 20,
+    },
+    "rapid_fire": {
+        "color": (230, 70, 230),
+        "sprite": "Source/Sprites/Drops/drop_rapid_fire.png",
+        "weight": 15,
+    },
+    "speed": {
+        "color": (255, 240, 80),
+        "sprite": "Source/Sprites/Drops/drop_speed.png",
+        "weight": 15,
+    },
+}
 
 MUSIC = {
     "menu_music": "Source/SFX/piano_menu_loop.wav",
@@ -122,6 +150,7 @@ BOT_DIFFICULTIES = {
         "aim_spread": 18,
         "keep_distance": 320,
         "dodge_chance": 0.15,
+        "orb_seek_range": 120,
     },
     "medio": {
         "speed_mult": 0.65,
@@ -129,6 +158,7 @@ BOT_DIFFICULTIES = {
         "aim_spread": 8,
         "keep_distance": 250,
         "dodge_chance": 0.45,
+        "orb_seek_range": 220,
     },
     "dificil": {
         "speed_mult": 0.85,
@@ -136,12 +166,16 @@ BOT_DIFFICULTIES = {
         "aim_spread": 2,
         "keep_distance": 190,
         "dodge_chance": 0.80,
+        "orb_seek_range": 280,
     },
-}
-
-DROP_TYPES = {
-    "shield": {"color": (90, 210, 255)},
-    "crossbow": {"color": (255, 165, 50)},
+    "nightmare": {
+        "speed_mult": 1.0,
+        "shoot_cooldown": 280,
+        "aim_spread": 0,
+        "keep_distance": 170,
+        "dodge_chance": 0.95,
+        "orb_seek_range": 350,
+    }
 }
 
 # Controles
