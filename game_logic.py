@@ -178,6 +178,7 @@ class Player(pygame.sprite.Sprite):
         self.score = 0
         self.respawn_delay = 2000
         self.death_time = None
+        self.last_damage_time = -1000
 
         # Habilidades: Dash (Q), Escudo (orbe), Ballesta triple (E / orbe)
         self.base_speed = speed
@@ -281,6 +282,7 @@ class Player(pygame.sprite.Sprite):
             return
 
         self.hearts = max(0, self.hearts - amount)
+        self.last_damage_time = pygame.time.get_ticks()
         if self.hearts == 0:
             if attacker is not None:
                 attacker.score += 1
@@ -506,6 +508,9 @@ class GameSession:
         self.enemies = pygame.sprite.Group()
         self.players = pygame.sprite.Group(self.player1)
         self.wave = 1
+        self.rounds_to_win = 2
+        self.match_over = False
+        self.winner = None
 
         if self.mode == "1v1_local":
             self.player2 = Player(
@@ -604,6 +609,8 @@ class GameSession:
     def update(self, remote_data=None):
         offset = self.game_rect.topleft
 
+        if self.match_over:
+            return
         if self.mode in ("1v1_local", "1v1_lan", "bot"):
             if self.player1.alive() and self.player2.alive():
                 self.player1.update(self.bullets, game_offset=offset)
@@ -617,9 +624,16 @@ class GameSession:
                 self._handle_bullet_hits()
                 self._handle_drops()
             else:
-                dead = self.player1 if not self.player1.alive() else self.player2
-                if pygame.time.get_ticks() - dead.death_time >= dead.respawn_delay:
-                    self._reset_round()
+                if self.player1.score >= self.rounds_to_win:
+                    self.match_over = True
+                    self.winner = "Jugador 1"
+                elif self.player2.score >= self.rounds_to_win:
+                    self.match_over = True
+                    self.winner = "Bot" if self.mode == "bot" else "Jugador 2"
+                else:
+                    dead = self.player1 if not self.player1.alive() else self.player2
+                    if pygame.time.get_ticks() - dead.death_time >= dead.respawn_delay:
+                        self._reset_round()
 
         elif self.mode == "hordas":
             if self.player1.alive():
@@ -634,13 +648,10 @@ class GameSession:
                     self.player1.hearts = self.player1.max_hearts
                     self._spawn_wave()
             else:
-                if (
-                    pygame.time.get_ticks() - self.player1.death_time
-                    >= self.player1.respawn_delay
-                ):
-                    self.load_match(self.map_name, "hordas", self.bot_difficulty)
+                self.match_over = True
+                self.winner = "Derrota"
 
-    def draw(self, screen, font):
+    def draw(self, screen, font=None):
         self.game_surface.blit(self.map_surface, (0, 0))
         self.drops.draw(self.game_surface)
         self.bullets.draw(self.game_surface)
@@ -652,19 +663,6 @@ class GameSession:
 
         screen.fill((30, 30, 30))
         screen.blit(self.game_surface, self.game_rect)
-
-        if self.mode == "hordas":
-            label = f"OLEADA {self.wave} | Bajas: {self.player1.score} | Ballesta[E]: {self.player1.special_ammo}"
-        elif self.mode == "bot":
-            label = f"P1: {self.player1.score} - BOT ({self.bot_difficulty.upper()}): {self.player2.score} | [E]: {self.player1.special_ammo}"
-        else:
-            label = f"P1: {self.player1.score} - P2: {self.player2.score} | [E]: {self.player1.special_ammo}"
-
-        score_text = font.render(label, True, (240, 240, 240))
-        score_rect = score_text.get_rect(
-            center=(st.WINDOW_WIDTH // 2, self.game_rect.top // 2)
-        )
-        screen.blit(score_text, score_rect)
 
 
 class Pathfinder:

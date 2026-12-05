@@ -87,6 +87,8 @@ class MenuConfig:
     fullscreen: bool = False
     p1_skin: str = "default"
     p2_skin: str = "carmesi"
+    lan_role: str = "host"
+    lan_ip: str = "127.0.0.1"
 
 
 class UiButton:
@@ -486,6 +488,8 @@ class ModeSelect:
             return self.skins_btn.action
         if self.start_btn.is_clicked(event):
             self.sync_configuration()
+            if self.config.mode == "1v1_lan":
+                return "lan_lobby"
             return self.start_btn.action
         return None
 
@@ -683,4 +687,462 @@ class LanLobbyScreen:
         self.ip_box = pygame.Rect(0, 0, 520, 74)
         self.ip_box.center = (cx, 530)
 
-        self.connect_btn = UiButton("Crear Sala", center=(cx + 220, 820), size=(380))
+        self.connect_btn = UiButton(
+            "Crear Sala",
+            center=(cx + 220, 820),
+            size=(380, 100),
+            style="b_gold",
+            font_size=28,
+            action="lan_connect",
+        )
+        self.back_btn = UiButton(
+            "Volver",
+            center=(cx - 220, 820),
+            size=(340, 95),
+            style="b_red",
+            action="mode_select",
+        )
+
+    def set_status(self, text, color=(180, 210, 255)):
+        self.status_text = text
+        self.status_color = color
+
+    def update(self, mouse_pos):
+        self.role_select.update(mouse_pos)
+        self.connect_btn.text = (
+            "Crear Sala" if self.role_select.value == "host" else "Conectar"
+        )
+        self.connect_btn.update(mouse_pos)
+        self.back_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            return "mode_select"
+        if self.role_select.handle_event(event):
+            self.config.lan_role = self.role_select.value
+            self.ip_active = False
+            self.set_status("Listo para conectar (Port: 5000)")
+
+        if self.role_select.value == "client":
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self.ip_active = self.ip_box.collidepoint(event.pos)
+            elif event.type == pygame.KEYDOWN and self.ip_active:
+                if event.key == pygame.K_BACKSPACE:
+                    self.config.lan_ip = self.config.lan_ip[:-1]
+                if event.key == pygame.K_RETURN:
+                    return "lan_connect"
+                elif event.unicode in "0123456789." and len(self.config.lan_ip) < 15:
+                    self.config.lan_ip += event.unicode
+
+        if self.back_btn.is_clicked(event):
+            return self.back_btn.action
+        if self.connect_btn.is_clicked(event):
+            self.config.lan_role = self.role_select.value
+            return self.connect_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(get_select_bg(), (0, 0))
+        text_shadow(
+            surface, "Multijugador LAN", self.tittle_font, (255, 225, 110), (cx, 120)
+        )
+
+        self.role_select.draw(surface)
+
+        if self.role_select.value == "host":
+            text_shadow(
+                surface,
+                f"IP actual: {self.local_ip}",
+                self.ip_font,
+                (120, 230, 255),
+                (cx, 500),
+            )
+            text_shadow(
+                surface,
+                "El Jugador 2 debe ingresar esta IP",
+                self.ip_font,
+                (210, 200, 220),
+                (cx, 560),
+            )
+        else:
+            text_shadow(
+                surface,
+                "IP del Servidor: ",
+                self.label_font,
+                (180, 200, 220),
+                (cx, 460),
+            )
+            boder_color = (255, 255, 110) if self.ip_active else (98, 120, 160)
+            pygame.draw.rect(surface, (24, 34, 48), self.ip_box, border_radius=8)
+            pygame.draw.rect(
+                surface, boder_color, self.ip_box, width=3, border_radius=8
+            )
+            display_ip = self.config.lan_ip + ("_" if self.ip_active else "")
+            text_shadow(
+                surface, display_ip, self.ip_font, (255, 255, 255), self.ip_box.center
+            )
+
+        text_shadow(
+            surface, self.status_text, self.status_font, self.status_color, (cx, 675)
+        )
+        self.back_btn.draw(surface)
+        self.connect_btn.draw(surface)
+
+
+class PauseOverlay:
+    def __init__(self):
+        cx = st.WINDOW_WIDTH // 2
+        self.overlay = pygame.Surface(
+            (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA
+        )
+        self.overlay.fill((10, 14, 22, 150))
+
+        self.pausa_img = scale_to_width(load_image(st.GUISPRITES["pausa"]), 640)
+        self.pausa_rect = self.pausa_img.get_rect(center=(cx, 255))
+
+        self.buttons = [
+            UiButton("Resumir", center=(cx, 540), style="b_gold", action="resume"),
+            UiButton("Reintentar", center=(cx, 675), style="b_blue", action="restart"),
+            UiButton("Volver", center=(cx, 810), style="b_red", action="main_menu"),
+        ]
+
+    def update(self, mouse_pos):
+        for btn in self.buttons:
+            btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            return "resume"
+        for btn in self.buttons:
+            if btn.is_clicked(event):
+                return btn.action
+        return None
+
+    def draw(self, surface):
+        surface.blit(self.overlay, (0, 0))
+        surface.blit(self.pausa_img, self.pausa_rect)
+        for btn in self.buttons:
+            btn.draw(surface)
+
+
+class ResultScreen:
+    def __init__(self):
+        cx = st.WINDOW_WIDTH // 2
+        self.overlay = pygame.Surface(
+            (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA
+        )
+        self.overlay.fill((10, 14, 22, 175))
+
+        self.victory_img = scale_to_width(load_image(st.GUISPRITES["victory"]), 680)
+        self.defeat_img = scale_to_width(load_image(st.GUISPRITES["defeat"]), 680)
+        self.banner_rect = self.victory_img.get_rect(center=(cx, 280))
+
+        self.subtitle_font = get_font(38)
+        self.score_font = get_font(30)
+
+        self.is_victory = True
+        self.subtitle = ""
+        self.score_text = ""
+
+        self.replay_btn = UiButton(
+            "Volver a Jugar",
+            center=(cx - 240, 820),
+            size=(420, 105),
+            style="b_gold",
+            font_size=28,
+            action="start_match",
+        )
+        self.exit_btn = UiButton(
+            "Salir",
+            center=(cx + 240, 820),
+            size=(360, 105),
+            style="b_red",
+            font_size=28,
+            action="main_menu",
+        )
+
+    def set_result(self, is_victory, subtitle="", score_text=""):
+        self.is_victory = is_victory
+        self.subtitle = subtitle
+        self.score_text = score_text
+
+    def update(self, mouse_pos):
+        self.replay_btn.update(mouse_pos)
+        self.exit_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                return "main_menu"
+            if event.key == pygame.K_RETURN:
+                return "start_match"
+        if self.replay_btn.is_clicked(event):
+            return self.replay_btn.action
+        if self.exit_btn.is_clicked(event):
+            return self.exit_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(self.overlay, (0, 0))
+
+        banner = self.victory_img if self.is_victory else self.defeat_img
+        surface.blit(banner, self.banner_rect)
+
+        if self.subtitle:
+            color = (255, 255, 110) if self.is_victory else (255, 120, 120)
+            text_shadow(surface, self.subtitle, self.subtitle_font, color, (cx, 540))
+        if self.score_text:
+            text_shadow(surface, self.subtitle, self.subtitle_font, color, (cx, 620))
+
+        self.replay_btn.draw(surface)
+        self.exit_btn.draw(surface)
+
+
+class GameHUD:
+    """HUD superior en partida (1920x184 px) aprovechando todo el ancho en 3 tarjetas."""
+
+    def __init__(self):
+        self.hud_height = 184
+        self.title_font = get_font(26)
+        self.ammo_font = get_font(30)
+        self.score_font = get_font(54)
+        self.small_font = get_font(18)
+
+        # Sprites más grandes y legibles para aprovechar los 184 px de altura
+        self.heart_red = load_image(st.GUISPRITES["heart_red"], (56, 56))
+        self.heart_gold = load_image(st.GUISPRITES["heart_gold"], (56, 56))
+        self.heart_empty = load_image(st.GUISPRITES["heart_empty"], (56, 56))
+        self.heart_broken = load_image(st.GUISPRITES["heart_broken"], (56, 56))
+        self.icon_guns = load_image(st.GUISPRITES["icon_guns"], (46, 46))
+        self.icon_trophy = load_image(st.GUISPRITES["icon_trophy"], (50, 44))
+
+        # Miniaturas de buffs de los 5 orbes
+        self.orb_icons = {}
+        for key, path in (
+            ("shield", "Source/Sprites/Objects/orb_shield.png"),
+            ("speed", "Source/Sprites/Objects/orb_speed.png"),
+            ("instakill", "Source/Sprites/Objects/orb_instakill.png"),
+        ):
+            if os.path.exists(path):
+                self.orb_icons[key] = load_image(path, (42, 42))
+
+    def _draw_card(self, surface, rect, border_color):
+        pygame.draw.rect(surface, (24, 30, 44), rect, border_radius=12)
+        pygame.draw.rect(surface, border_color, rect, width=2, border_radius=12)
+
+    def _draw_player_block(
+        self,
+        surface,
+        player,
+        title,
+        heart_img,
+        card_rect,
+        accent_color,
+        align_right=False,
+    ):
+        now = pygame.time.get_ticks()
+        self._draw_card(surface, card_rect, accent_color)
+
+        pad = 24
+        left = card_rect.left + pad
+        right = card_rect.right - pad
+        top = card_rect.top
+
+        # 1. Nombre del jugador en la parte superior de la tarjeta
+        title_cx = (right - 130) if align_right else (left + 110)
+        text_shadow(surface, title, self.title_font, accent_color, (title_cx, top + 28))
+
+        # 2. Corazones grandes (56x56) en la fila principal
+        hearts_y = top + 52
+        recently_hit = (now - getattr(player, "last_damage_time", -1000)) < 300
+        for i in range(player.max_hearts):
+            hx = (right - 56 - i * 64) if align_right else (left + i * 64)
+            if i < player.hearts:
+                img = heart_img
+            elif i == player.hearts and recently_hit:
+                img = self.heart_broken
+            else:
+                img = self.heart_empty
+            surface.blit(img, (hx, hearts_y))
+
+        # 3. Caja compacta de Disparos Especiales [E] en el lado interior de la tarjeta
+        ammo_box = pygame.Rect(0, top + 46, 155, 62)
+        ammo_box.left = left if align_right else (right - 155)
+        pygame.draw.rect(surface, (16, 20, 32), ammo_box, border_radius=8)
+        pygame.draw.rect(surface, (90, 110, 145), ammo_box, width=2, border_radius=8)
+        surface.blit(self.icon_guns, (ammo_box.left + 14, ammo_box.top + 8))
+        text_shadow(
+            surface,
+            f"x{player.special_ammo}",
+            self.ammo_font,
+            (255, 220, 95),
+            (ammo_box.left + 108, ammo_box.centery),
+        )
+        text_shadow(
+            surface,
+            "[E] Ballesta" if not align_right else "Especial",
+            self.small_font,
+            (175, 190, 215),
+            (ammo_box.centerx, ammo_box.top - 16),
+        )
+
+        # 4. Barra de recarga de Dash más ancha y clara abajo
+        dash_cd = max(1, getattr(player, "dash_cooldown", 2000))
+        elapsed = now - getattr(player, "last_dash_time", -dash_cd)
+        ratio = min(1.0, max(0.0, elapsed / dash_cd))
+
+        bar_w, bar_h = 260, 20
+        bar_x = (right - bar_w) if align_right else left
+        bar_y = top + 122
+        pygame.draw.rect(
+            surface, (14, 18, 28), (bar_x, bar_y, bar_w, bar_h), border_radius=6
+        )
+        bar_color = (90, 225, 255) if ratio >= 1.0 else (110, 130, 165)
+        if ratio > 0:
+            pygame.draw.rect(
+                surface,
+                bar_color,
+                (bar_x, bar_y, int(bar_w * ratio), bar_h),
+                border_radius=6,
+            )
+        pygame.draw.rect(
+            surface,
+            (80, 100, 135),
+            (bar_x, bar_y, bar_w, bar_h),
+            width=2,
+            border_radius=6,
+        )
+        dash_label = (
+            "DASH [Q]"
+            if (ratio >= 1.0 and not align_right)
+            else ("DASH" if ratio >= 1.0 else "DASH...")
+        )
+        text_shadow(
+            surface,
+            dash_label,
+            self.small_font,
+            (240, 245, 255),
+            (bar_x + bar_w // 2, bar_y + bar_h // 2),
+            offset=(1, 1),
+        )
+
+        # 5. Buffs activos (Escudo, Velocidad, Instakill) junto a la barra de Dash
+        active_buffs = []
+        if getattr(player, "has_shield", False):
+            active_buffs.append("shield")
+        if getattr(player, "speed_boost_until", 0) > now:
+            active_buffs.append("speed")
+        if getattr(player, "instakill_charges", 0) > 0:
+            active_buffs.append("instakill")
+
+        buff_y = top + 112
+        for idx, buff in enumerate(active_buffs):
+            icon = self.orb_icons.get(buff)
+            if icon is not None:
+                bx = (
+                    (left + idx * 48)
+                    if align_right
+                    else (bar_x + bar_w + 18 + idx * 48)
+                )
+                surface.blit(icon, (bx, buff_y))
+
+    def draw(self, surface, session):
+        cx = st.WINDOW_WIDTH // 2
+
+        # Fondo general de la barra superior + línea separadora
+        pygame.draw.rect(
+            surface, (14, 18, 28), (0, 0, st.WINDOW_WIDTH, self.hud_height)
+        )
+        pygame.draw.line(
+            surface,
+            (85, 110, 150),
+            (0, self.hud_height - 2),
+            (st.WINDOW_WIDTH, self.hud_height - 2),
+            3,
+        )
+
+        # 3 tarjetas ocupando todo el ancho de 1920 px
+        left_card = pygame.Rect(24, 14, 656, 154)
+        center_card = pygame.Rect(704, 14, 512, 154)
+        right_card = pygame.Rect(1240, 14, 656, 154)
+
+        # Tarjeta Izquierda: Jugador 1
+        self._draw_player_block(
+            surface,
+            session.player1,
+            "JUGADOR 1",
+            self.heart_red,
+            left_card,
+            accent_color=(110, 195, 255),
+            align_right=False,
+        )
+
+        # Tarjeta Central: Trofeo + Marcador / Oleada + Mapa
+        self._draw_card(surface, center_card, (255, 210, 90))
+        surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 44)))
+        if session.mode == "hordas":
+            text_shadow(
+                surface,
+                f"OLEADA {session.wave}",
+                self.score_font,
+                (255, 225, 110),
+                (cx, 100),
+            )
+            text_shadow(
+                surface,
+                f"Bajas: {session.player1.score}   |   [ESC] Pausa",
+                self.small_font,
+                (200, 215, 235),
+                (cx, 148),
+            )
+        else:
+            p2_score = session.player2.score if session.player2 else 0
+            text_shadow(
+                surface,
+                f"{session.player1.score}  -  {p2_score}",
+                self.score_font,
+                (255, 255, 255),
+                (cx, 100),
+            )
+            text_shadow(
+                surface,
+                f"Mejor de 3  |  {session.map_name.upper()}  |  [ESC] Pausa",
+                self.small_font,
+                (200, 215, 235),
+                (cx, 148),
+            )
+
+        # Tarjeta Derecha: Jugador 2 / Bot o Enemigos en Hordas
+        if session.player2 is not None:
+            rival_name = (
+                f"Bot ({session.bot_difficulty.upper()})"
+                if session.mode == "bot"
+                else "Jugador 2"
+            )
+            self._draw_player_block(
+                surface,
+                session.player2,
+                rival_name,
+                self.heart_gold,
+                right_card,
+                accent_color=(255, 165, 110),
+                align_right=True,
+            )
+        elif session.mode == "hordas":
+            self._draw_card(surface, right_card, (255, 130, 110))
+            text_shadow(
+                surface,
+                "Enemigos restantes",
+                self.title_font,
+                (255, 155, 125),
+                (right_card.centerx, 58),
+            )
+            text_shadow(
+                surface,
+                str(len(session.enemies)),
+                self.score_font,
+                (255, 225, 110),
+                (right_card.centerx, 120),
+            )

@@ -31,13 +31,27 @@ def play_music(track_key, volume):
             pass
 
 
-# aqui esta todo lo de sesion inicial y la fuente del marcador
+def start_or_reload_match(session, menu_config):
+    if session is None:
+        return GameSession(
+            map_name=menu_config.map_name,
+            mode=menu_config.mode,
+            bot_difficulty=menu_config.bot_difficulty,
+        )
+    session.load_match(
+        map_name=menu_config.map_name,
+        mode=menu_config.mode,
+        bot_difficulty=menu_config.bot_difficulty,
+    )
+    return session
+
 
 menu_config = MenuConfig()
 screens = {
     "main_menu": MainMenu(),
     "mode_select": ModeSelect(menu_config),
     "skin_select": SkinSelector(menu_config),
+    "lan_lobby": LanLobbyScreen(menu_config),
     "controls": ControlsScreen(),
     "settings": SettingsScreen(menu_config),
 }
@@ -47,6 +61,9 @@ play_music("menu_music", menu_config.music_volume)
 
 game_font = get_font(34)
 session = None
+hud = GameHUD()
+pause_menu = PauseOverlay()
+result_screen = ResultScreen()
 
 while True:
     mouse_pos = pygame.mouse.get_pos()
@@ -54,29 +71,41 @@ while True:
         if event.type == pygame.QUIT:
             pygame.quit()
             sys.exit()
-
         if current_state == "playing":
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                current_state = "paused"
+
+        elif current_state == "paused":
+            action = pause_menu.handle_event(event)
+            if action == "resume":
+                current_state = "playing"
+            elif action == "restart":
+                session = start_or_reload_match(session, menu_config)
+                current_state = "playing"
+            elif action == "main_menu":
                 current_state = "main_menu"
                 play_music("menu_music", menu_config.music_volume)
+
+        elif current_state == "result":
+            action = result_screen.handle_event(event)
+            if action == "start_match":
+                session = start_or_reload_match(session, menu_config)
+                track = (
+                    "infinito_music" if menu_config.mode == "hordas" else "pvp_music"
+                )
+                play_music(track, menu_config.music_volume)
+                current_state = "playing"
+            elif action == "main_menu":
+                current_state = "main_menu"
+                play_music("menu_music", menu_config.music_volume)
+
         else:
             action = screens[current_state].handle_event(event)
             if action == "quit":
                 pygame.quit()
                 sys.exit()
             elif action == "start_match":
-                if session is None:
-                    session = GameSession(
-                        map_name=menu_config.map_name,
-                        mode=menu_config.mode,
-                        bot_difficulty=menu_config.bot_difficulty,
-                    )
-                else:
-                    session.load_match(
-                        map_name=menu_config.map_name,
-                        mode=menu_config.mode,
-                        bot_difficulty=menu_config.bot_difficulty,
-                    )
+                session = start_or_reload_match(session, menu_config)
                 track = (
                     "infinito_music" if menu_config.mode == "hordas" else "pvp_music"
                 )
@@ -85,10 +114,43 @@ while True:
             elif action in screens:
                 current_state = action
 
-    # --- Bloque 5: Actualizar y dibujar ---
+    # Actualizar y dibujar según el estado actual
     if current_state == "playing":
         session.update()
         session.draw(screen, game_font)
+        hud.draw(screen, session)
+
+        if getattr(session, "match_over", False):
+            if session.mode == "hordas":
+                result_screen.set_result(
+                    False,
+                    f"LLEGASTE A LA OLEADA {session.wave}",
+                    f"Bajas totales: {session.player1.score}",
+                )
+            else:
+                is_win = (session.winner == "Jugador 1") or (
+                    session.mode == "1v1_local"
+                )
+                result_screen.set_result(
+                    is_win,
+                    f"GANADOR: {session.winner}",
+                    f"Rondas: {session.player1.score} - {session.player2.score}",
+                )
+            current_state = "result"
+            play_music("menu_music", menu_config.music_volume)
+
+    elif current_state == "paused":
+        session.draw(screen, game_font)
+        hud.draw(screen, session)
+        pause_menu.update(mouse_pos)
+        pause_menu.draw(screen)
+
+    elif current_state == "result":
+        session.draw(screen, game_font)
+        hud.draw(screen, session)
+        result_screen.update(mouse_pos)
+        result_screen.draw(screen)
+
     else:
         active_screen = screens[current_state]
         active_screen.update(mouse_pos)
