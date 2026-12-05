@@ -29,6 +29,8 @@ TANK_SKINS = {
     "default": {
         "body": [f"Source/Sprites/Player/tank_body_{i}.png" for i in range(1, 5)],
         "turret": [f"Source/Sprites/Player/tank_turret_{i}.png" for i in range(1, 5)],
+        "turret_pivot_y": 0.035,
+        "turret_width": 265,
     },
     "desert": {
         "body": [
@@ -37,6 +39,7 @@ TANK_SKINS = {
         "turret": [
             f"Source/Sprites/Player/tank_turret_desert_{i}.png" for i in range(1, 5)
         ],
+        "turret_pivot_y": 0.236,
     },
     "future": {
         "body": [
@@ -45,6 +48,7 @@ TANK_SKINS = {
         "turret": [
             f"Source/Sprites/Player/tank_turret_future_{i}.png" for i in range(1, 5)
         ],
+        "turret_pivot_y": 0.232,
     },
     "jungle": {
         "body": [
@@ -53,6 +57,7 @@ TANK_SKINS = {
         "turret": [
             f"Source/Sprites/Player/tank_turret_jungle_{i}.png" for i in range(1, 5)
         ],
+        "turret_pivot_y": 0.217,
     },
     "carmesi": {
         "body": [
@@ -61,6 +66,7 @@ TANK_SKINS = {
         "turret": [
             f"Source/Sprites/Player/tank_turret_carmesi_{i}.png" for i in range(1, 5)
         ],
+        "turret_pivot_y": 0.235,
     },
 }
 
@@ -116,6 +122,7 @@ GUISPRITES = {
     "heart_gold": "Source/Sprites/GUI/heart_gold.png",
     "heart_empty": "Source/Sprites/GUI/heart_empty.png",
     "heart_broken": "Source/Sprites/GUI/heart_broken.png",
+    "heart_red": "Source/Sprites/GUI/heart_red.png",
     "icon_trophy": "Source/Sprites/GUI/icon_trophy.png",
     "icon_guns": "Source/Sprites/GUI/icon_guns.png",
     "icon_Lan": "Source/Sprites/GUI/icon_bars.png",
@@ -125,6 +132,9 @@ GUISPRITES = {
     "p2_controls": "Source/Sprites/GUI/player2_controls.png",
     "lan_controls": "Source/Sprites/GUI/lan_controls.png",
     "select_bg": "Source/Sprites/GUI/select_menu_bg.jpg",
+    "pausa": "Source/Sprites/GUI/pausa.png",
+    "victory": "Source/Sprites/GUI/victory.png",
+    "defeat": "Source/Sprites/GUI/defeat.png",
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"
