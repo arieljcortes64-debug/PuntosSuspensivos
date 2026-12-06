@@ -179,10 +179,13 @@ class UiSelector:
                 return
 
     def update(self, mouse_pos):
-        self.prev_btn.update(mouse_pos)
-        self.next_btn.update(mouse_pos)
+        if len(self.options) > 1:
+            self.prev_btn.update(mouse_pos)
+            self.next_btn.update(mouse_pos)
 
     def handle_event(self, event):
+        if len(self.options) <= 1:
+            return False
         if self.prev_btn.is_clicked(event):
             self.index = (self.index - 1) % len(self.options)
             return True
@@ -213,8 +216,9 @@ class UiSelector:
             (255, 255, 255),
             box_rect.center,
         )
-        self.prev_btn.draw(surface)
-        self.next_btn.draw(surface)
+        if len(self.options) > 1:
+            self.prev_btn.draw(surface)
+            self.next_btn.draw(surface)
 
 
 class MainMenu:
@@ -384,17 +388,26 @@ class ModeSelect:
 
         self.mode_selector.set_value(self.config.mode)
 
+        self.normal_map_options = [
+            ("default", "Clásico"),
+            ("desert", "Desierto"),
+            ("factory", "Fábrica"),
+        ]
+        self.hordas_map_options = [
+            ("hordas", "Arena Infinita"),
+        ]
+
         self.mode_map = UiSelector(
             label="Mapa",
-            options=[
-                ("default", "Clásico"),
-                ("desert", "Desierto"),
-                ("factory", "Fábrica"),
-            ],
+            options=(
+                self.hordas_map_options
+                if self.config.mode == "hordas"
+                else self.normal_map_options
+            ),
             center=(self.left_x, 490),
             width=620,
         )
-        self.mode_map.set_value(self.config.map_name)
+        self._sync_map_options()
 
         self.difficult = UiSelector(
             label="Dificultad",
@@ -455,6 +468,17 @@ class ModeSelect:
             # Red reservada para loopback, si existe un error, esta apunta a la propia computadora
             return "127.0.0.1"
 
+    def _sync_map_options(self):
+        if self.mode_selector.value == "hordas":
+            self.mode_map.options = self.hordas_map_options
+            self.mode_map.index = 0
+        else:
+            self.mode_map.options = self.normal_map_options
+            if any(opt[0] == self.config.map_name for opt in self.normal_map_options):
+                self.mode_map.set_value(self.config.map_name)
+            else:
+                self.mode_map.index = 0
+
     def sync_configuration(self):
         self.config.mode = self.mode_selector.value
         self.config.map_name = self.mode_map.value
@@ -475,6 +499,7 @@ class ModeSelect:
             return "main_menu"
 
         if self.mode_selector.handle_event(event):
+            self._sync_map_options()
             self.sync_configuration()
         if self.mode_map.handle_event(event):
             self.sync_configuration()
@@ -595,11 +620,11 @@ class SkinSelector:
 
         self.p2_selector = UiSelector(
             label="Skin Jugador 2 / Bot",
-            options=self.SKIN_OPTIONS,
+            options=self._p2_options_for(self.config.p1_skin),
             center=(self.right_x, 730),
             width=560,
         )
-        self.p2_selector.set_value(self.config.p2_skin)
+        self._sync_p2_options()
 
         self.back_btn = UiButton(
             "Volver",
@@ -608,6 +633,21 @@ class SkinSelector:
             style="b_red",
             action="mode_select",
         )
+
+    def _p2_options_for(self, p1_skin):
+        return [opt for opt in self.SKIN_OPTIONS if opt[0] != p1_skin]
+
+    def _sync_p2_options(self):
+        current_p2 = self.config.p2_skin
+        available = self._p2_options_for(self.config.p1_skin)
+        self.p2_selector.options = available
+        if current_p2 == self.config.p1_skin or not any(
+            opt[0] == current_p2 for opt in available
+        ):
+            self.p2_selector.index = 0
+            self.config.p2_skin = self.p2_selector.value
+        else:
+            self.p2_selector.set_value(current_p2)
 
     def draw_tank_preview(self, surface, skin_key, center):
         pygame.draw.circle(surface, (20, 26, 38), center, 135)
@@ -625,9 +665,10 @@ class SkinSelector:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            return "mode select"
+            return "mode_select"
         if self.p1_selector.handle_event(event):
             self.config.p1_skin = self.p1_selector.value
+            self._sync_p2_options()
         if self.p2_selector.handle_event(event):
             self.config.p2_skin = self.p2_selector.value
 
@@ -893,256 +934,304 @@ class ResultScreen:
         if self.subtitle:
             color = (255, 255, 110) if self.is_victory else (255, 120, 120)
             text_shadow(surface, self.subtitle, self.subtitle_font, color, (cx, 540))
-        if self.score_text:
-            text_shadow(surface, self.subtitle, self.subtitle_font, color, (cx, 620))
 
         self.replay_btn.draw(surface)
         self.exit_btn.draw(surface)
 
 
 class GameHUD:
-    """HUD superior en partida (1920x184 px) aprovechando todo el ancho en 3 tarjetas."""
+    """HUD superior en partida (1920x184 px) basado en HUD.png y HUD_hordas.png."""
+
+    MAP_DISPLAY_NAMES = {
+        "default": "Clásico",
+        "desert": "Desierto",
+        "factory": "Fábrica",
+        "hordas": "Arena Infinita",
+    }
 
     def __init__(self):
         self.hud_height = 184
-        self.title_font = get_font(26)
-        self.ammo_font = get_font(30)
-        self.score_font = get_font(54)
-        self.small_font = get_font(18)
+        self.hud_bg = load_image(
+            st.GUISPRITES["hud"], (st.WINDOW_WIDTH, self.hud_height)
+        )
+        self.hud_hordas_bg = load_image(
+            st.GUISPRITES["hud_hordas"], (st.WINDOW_WIDTH, self.hud_height)
+        )
 
-        # Sprites más grandes y legibles para aprovechar los 184 px de altura
-        self.heart_red = load_image(st.GUISPRITES["heart_red"], (56, 56))
-        self.heart_gold = load_image(st.GUISPRITES["heart_gold"], (56, 56))
-        self.heart_empty = load_image(st.GUISPRITES["heart_empty"], (56, 56))
-        self.heart_broken = load_image(st.GUISPRITES["heart_broken"], (56, 56))
-        self.icon_guns = load_image(st.GUISPRITES["icon_guns"], (46, 46))
-        self.icon_trophy = load_image(st.GUISPRITES["icon_trophy"], (50, 44))
+        self.title_font = get_font(22)
+        self.badge_font = get_font(20)
+        self.score_font = get_font(46)
+        self.hordas_num_font = get_font(34)
+        self.hordas_round_font = get_font(22)
+        self.small_font = get_font(24)
+        self.hordas_map_font = get_font(20)
+        self.dash_font = get_font(18)
 
-        # Miniaturas de buffs de los 5 orbes
-        self.orb_icons = {}
-        for key, path in (
-            ("shield", "Source/Sprites/Objects/orb_shield.png"),
-            ("speed", "Source/Sprites/Objects/orb_speed.png"),
-            ("instakill", "Source/Sprites/Objects/orb_instakill.png"),
+        # Corazones ajustados a los 3 recuadros (57x74) del HUD
+        self.heart_red = load_image(st.GUISPRITES["heart_red"], (48, 48))
+        self.heart_gold = load_image(st.GUISPRITES["heart_gold"], (48, 48))
+        self.heart_empty = load_image(st.GUISPRITES["heart_empty"], (48, 48))
+        self.heart_broken = load_image(st.GUISPRITES["heart_broken"], (48, 48))
+        self.icon_trophy = load_image(st.GUISPRITES["icon_trophy"], (44, 38))
+
+        # Iconos de poderes (ballesta, instakill, velocidad de disparo) llenando toda la barra
+        icon_size = (116, 46)
+        self.power_icons = {}
+        self.power_icons_dim = {}
+        for key, sprite_key in (
+            ("crossbow", "icon_crossbow"),
+            ("instakill", "icon_instakill"),
+            ("shoot_speed", "icon_shoot_speed"),
         ):
-            if os.path.exists(path):
-                self.orb_icons[key] = load_image(path, (42, 42))
+            img = load_image(st.GUISPRITES[sprite_key], icon_size)
+            self.power_icons[key] = img
+            dim = img.copy()
+            dim.set_alpha(85)
+            self.power_icons_dim[key] = dim
 
-    def _draw_card(self, surface, rect, border_color):
-        pygame.draw.rect(surface, (24, 30, 44), rect, border_radius=12)
-        pygame.draw.rect(surface, border_color, rect, width=2, border_radius=12)
+        # Coordenadas exactas del interior de cada ranura en HUD.png escalado a 1920x184
+        self.left_heart_centers = [(85, 72), (166, 72), (246, 72)]
+        self.right_heart_centers = [(1834, 72), (1753, 72), (1673, 72)]
+
+        self.left_icons_rect = pygame.Rect(367, 49, 354, 46)
+        self.right_icons_rect = pygame.Rect(1199, 49, 354, 46)
+
+        self.left_dash_rect = pygame.Rect(64, 124, 659, 25)
+        self.right_dash_rect = pygame.Rect(1198, 124, 658, 25)
+
+        # Desplazamiento horizontal para centrar HUD_hordas.png en 1920 px
+        self.hordas_dx = 35
+
+        # Coordenadas exactas del lado derecho en HUD_hordas.png (centrado con hordas_dx)
+        self.hordas_enemies_center = (1364 + self.hordas_dx, 72)
+        self.hordas_wave_center = (1680 + self.hordas_dx, 72)
+        self.hordas_diff_rects = [
+            pygame.Rect(1193 + self.hordas_dx, 121, 185, 29),  # Verde: rondas 1 - 8
+            pygame.Rect(1382 + self.hordas_dx, 121, 191, 29),  # Amarillo: rondas 9 - 14
+            pygame.Rect(1577 + self.hordas_dx, 121, 184, 29),  # Rojo: ronda 15 en adelante
+        ]
+        self._dim_overlays = [
+            pygame.Surface((r.width, r.height), pygame.SRCALPHA)
+            for r in self.hordas_diff_rects
+        ]
+        for ov in self._dim_overlays:
+            ov.fill((10, 14, 24, 185))
+
+    def _draw_power_slot(self, surface, icon_key, center, active, label=None):
+        img = self.power_icons[icon_key] if active else self.power_icons_dim[icon_key]
+        rect = img.get_rect(center=center)
+        surface.blit(img, rect)
+        if active and label:
+            text_shadow(
+                surface,
+                label,
+                self.badge_font,
+                (255, 240, 120),
+                (rect.right - 22, rect.bottom - 14),
+                offset=(2, 2),
+            )
 
     def _draw_player_block(
         self,
         surface,
         player,
-        title,
-        heart_img,
-        card_rect,
-        accent_color,
+        heart_centers,
+        icons_rect,
+        dash_rect,
+        bar_ready_color,
+        bar_charging_color,
         align_right=False,
     ):
         now = pygame.time.get_ticks()
-        self._draw_card(surface, card_rect, accent_color)
 
-        pad = 24
-        left = card_rect.left + pad
-        right = card_rect.right - pad
-        top = card_rect.top
-
-        # 1. Nombre del jugador en la parte superior de la tarjeta
-        title_cx = (right - 130) if align_right else (left + 110)
-        text_shadow(surface, title, self.title_font, accent_color, (title_cx, top + 28))
-
-        # 2. Corazones grandes (56x56) en la fila principal
-        hearts_y = top + 52
+        # 1. Corazones de vida (rojos por defecto; con escudo, el último lleno o el primer vacío se vuelve dorado)
         recently_hit = (now - getattr(player, "last_damage_time", -1000)) < 300
-        for i in range(player.max_hearts):
-            hx = (right - 56 - i * 64) if align_right else (left + i * 64)
-            if i < player.hearts:
-                img = heart_img
+        has_shield = getattr(player, "has_shield", False)
+        gold_idx = min(player.hearts, player.max_hearts - 1) if has_shield else -1
+        for i, center in enumerate(heart_centers):
+            if i >= player.max_hearts:
+                break
+            if i == gold_idx:
+                img = self.heart_gold
+            elif i < player.hearts:
+                img = self.heart_red
             elif i == player.hearts and recently_hit:
                 img = self.heart_broken
             else:
                 img = self.heart_empty
-            surface.blit(img, (hx, hearts_y))
+            surface.blit(img, img.get_rect(center=center))
 
-        # 3. Caja compacta de Disparos Especiales [E] en el lado interior de la tarjeta
-        ammo_box = pygame.Rect(0, top + 46, 155, 62)
-        ammo_box.left = left if align_right else (right - 155)
-        pygame.draw.rect(surface, (16, 20, 32), ammo_box, border_radius=8)
-        pygame.draw.rect(surface, (90, 110, 145), ammo_box, width=2, border_radius=8)
-        surface.blit(self.icon_guns, (ammo_box.left + 14, ammo_box.top + 8))
-        text_shadow(
-            surface,
-            f"x{player.special_ammo}",
-            self.ammo_font,
-            (255, 220, 95),
-            (ammo_box.left + 108, ammo_box.centery),
-        )
-        text_shadow(
-            surface,
-            "[E] Ballesta" if not align_right else "Especial",
-            self.small_font,
-            (175, 190, 215),
-            (ammo_box.centerx, ammo_box.top - 16),
+        # 2. Iconos de ballesta, instakill y velocidad de disparo en el recuadro superior
+        slot_w = icons_rect.width / 3
+        cy = icons_rect.centery
+
+        crossbow_ammo = getattr(player, "special_ammo", 0)
+        instakill_charges = getattr(player, "instakill_charges", 0)
+        instakill_until = getattr(player, "instakill_until", 0)
+        rapid_fire_until = getattr(player, "rapid_fire_until", 0)
+
+        instakill_active = instakill_charges > 0 or instakill_until > now
+        if instakill_charges > 0:
+            instakill_label = f"x{instakill_charges}"
+        elif instakill_until > now:
+            instakill_label = f"{(instakill_until - now + 999) // 1000}s"
+        else:
+            instakill_label = None
+
+        rapid_active = rapid_fire_until > now
+        rapid_label = (
+            f"{(rapid_fire_until - now + 999) // 1000}s" if rapid_active else None
         )
 
-        # 4. Barra de recarga de Dash más ancha y clara abajo
+        powers = [
+            (
+                "crossbow",
+                crossbow_ammo > 0,
+                f"x{crossbow_ammo}" if crossbow_ammo > 0 else None,
+            ),
+            ("instakill", instakill_active, instakill_label),
+            ("shoot_speed", rapid_active, rapid_label),
+        ]
+
+        for idx, (key, active, label) in enumerate(powers):
+            cx = int(icons_rect.left + slot_w * (idx + 0.5))
+            self._draw_power_slot(surface, key, (cx, cy), active, label)
+
+        # 3. Barra de carga del dash en la ranura inferior
         dash_cd = max(1, getattr(player, "dash_cooldown", 2000))
         elapsed = now - getattr(player, "last_dash_time", -dash_cd)
         ratio = min(1.0, max(0.0, elapsed / dash_cd))
 
-        bar_w, bar_h = 260, 20
-        bar_x = (right - bar_w) if align_right else left
-        bar_y = top + 122
-        pygame.draw.rect(
-            surface, (14, 18, 28), (bar_x, bar_y, bar_w, bar_h), border_radius=6
-        )
-        bar_color = (90, 225, 255) if ratio >= 1.0 else (110, 130, 165)
-        if ratio > 0:
+        fill_w = int(dash_rect.width * ratio)
+        bar_color = bar_ready_color if ratio >= 1.0 else bar_charging_color
+        if fill_w > 0:
+            fill_x = (dash_rect.right - fill_w) if align_right else dash_rect.left
             pygame.draw.rect(
                 surface,
                 bar_color,
-                (bar_x, bar_y, int(bar_w * ratio), bar_h),
+                (fill_x, dash_rect.top, fill_w, dash_rect.height),
                 border_radius=6,
             )
-        pygame.draw.rect(
-            surface,
-            (80, 100, 135),
-            (bar_x, bar_y, bar_w, bar_h),
-            width=2,
-            border_radius=6,
-        )
+
         dash_label = (
-            "DASH [Q]"
+            "Dash [Q]"
             if (ratio >= 1.0 and not align_right)
-            else ("DASH" if ratio >= 1.0 else "DASH...")
+            else ("Dash [Q]" if ratio >= 1.0 else "Dash...")
         )
         text_shadow(
             surface,
             dash_label,
-            self.small_font,
-            (240, 245, 255),
-            (bar_x + bar_w // 2, bar_y + bar_h // 2),
+            self.dash_font,
+            (245, 250, 255),
+            dash_rect.center,
             offset=(1, 1),
         )
 
-        # 5. Buffs activos (Escudo, Velocidad, Instakill) junto a la barra de Dash
-        active_buffs = []
-        if getattr(player, "has_shield", False):
-            active_buffs.append("shield")
-        if getattr(player, "speed_boost_until", 0) > now:
-            active_buffs.append("speed")
-        if getattr(player, "instakill_charges", 0) > 0:
-            active_buffs.append("instakill")
-
-        buff_y = top + 112
-        for idx, buff in enumerate(active_buffs):
-            icon = self.orb_icons.get(buff)
-            if icon is not None:
-                bx = (
-                    (left + idx * 48)
-                    if align_right
-                    else (bar_x + bar_w + 18 + idx * 48)
-                )
-                surface.blit(icon, (bx, buff_y))
-
     def draw(self, surface, session):
-        cx = st.WINDOW_WIDTH // 2
+        is_hordas = session.mode == "hordas"
+        dx = self.hordas_dx if is_hordas else 0
+        cx = st.WINDOW_WIDTH // 2 + dx
 
-        # Fondo general de la barra superior + línea separadora
-        pygame.draw.rect(
-            surface, (14, 18, 28), (0, 0, st.WINDOW_WIDTH, self.hud_height)
-        )
-        pygame.draw.line(
-            surface,
-            (85, 110, 150),
-            (0, self.hud_height - 2),
-            (st.WINDOW_WIDTH, self.hud_height - 2),
-            3,
+        # Marco del nuevo HUD sobre el fondo de pantalla (select_menu_bg.jpg)
+        surface.blit(
+            self.hud_hordas_bg if is_hordas else self.hud_bg, (dx, 0)
         )
 
-        # 3 tarjetas ocupando todo el ancho de 1920 px
-        left_card = pygame.Rect(24, 14, 656, 154)
-        center_card = pygame.Rect(704, 14, 512, 154)
-        right_card = pygame.Rect(1240, 14, 656, 154)
-
-        # Tarjeta Izquierda: Jugador 1
+        # Lado Izquierdo: Jugador 1
+        left_hearts = [(x + dx, y) for (x, y) in self.left_heart_centers]
         self._draw_player_block(
             surface,
             session.player1,
-            "JUGADOR 1",
-            self.heart_red,
-            left_card,
-            accent_color=(110, 195, 255),
+            left_hearts,
+            self.left_icons_rect.move(dx, 0),
+            self.left_dash_rect.move(dx, 0),
+            bar_ready_color=(65, 220, 255),
+            bar_charging_color=(55, 130, 185),
             align_right=False,
         )
 
-        # Tarjeta Central: Trofeo + Marcador / Oleada + Mapa
-        self._draw_card(surface, center_card, (255, 210, 90))
-        surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 44)))
-        if session.mode == "hordas":
+        # Centro: en Hordas muestra score progresivo + nombre del mapa; en PvP/Bot mantiene marcador
+        surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 46)))
+        map_label = self.MAP_DISPLAY_NAMES.get(
+            session.map_name, session.map_name.capitalize()
+        )
+        if is_hordas:
+            score_val = getattr(session, "hordas_score", 0)
             text_shadow(
                 surface,
-                f"OLEADA {session.wave}",
-                self.score_font,
+                f"Score: {score_val}",
+                self.hordas_num_font,
                 (255, 225, 110),
-                (cx, 100),
+                (cx, 96),
             )
             text_shadow(
                 surface,
-                f"Bajas: {session.player1.score}   |   [ESC] Pausa",
-                self.small_font,
+                map_label,
+                self.hordas_map_font,
                 (200, 215, 235),
-                (cx, 148),
+                (cx, 140),
             )
         else:
             p2_score = session.player2.score if session.player2 else 0
             text_shadow(
                 surface,
-                f"{session.player1.score}  -  {p2_score}",
+                f"{session.player1.score} - {p2_score}",
                 self.score_font,
                 (255, 255, 255),
-                (cx, 100),
+                (cx, 96),
             )
             text_shadow(
                 surface,
-                f"Mejor de 3  |  {session.map_name.upper()}  |  [ESC] Pausa",
+                map_label,
                 self.small_font,
                 (200, 215, 235),
-                (cx, 148),
+                (cx, 140),
             )
 
-        # Tarjeta Derecha: Jugador 2 / Bot o Enemigos en Hordas
+        # Lado Derecho: Jugador 2 / Bot o Enemigos en Hordas
         if session.player2 is not None:
-            rival_name = (
-                f"Bot ({session.bot_difficulty.upper()})"
-                if session.mode == "bot"
-                else "Jugador 2"
-            )
             self._draw_player_block(
                 surface,
                 session.player2,
-                rival_name,
-                self.heart_gold,
-                right_card,
-                accent_color=(255, 165, 110),
+                self.right_heart_centers,
+                self.right_icons_rect,
+                self.right_dash_rect,
+                bar_ready_color=(255, 175, 70),
+                bar_charging_color=(180, 110, 50),
                 align_right=True,
             )
-        elif session.mode == "hordas":
-            self._draw_card(surface, right_card, (255, 130, 110))
-            text_shadow(
-                surface,
-                "Enemigos restantes",
-                self.title_font,
-                (255, 155, 125),
-                (right_card.centerx, 58),
-            )
+        elif is_hordas:
+            # Contador de enemigos restantes (recuadro de la calavera)
             text_shadow(
                 surface,
                 str(len(session.enemies)),
-                self.score_font,
-                (255, 225, 110),
-                (right_card.centerx, 120),
+                self.hordas_num_font,
+                (255, 130, 110),
+                self.hordas_enemies_center,
             )
+            # Número de ronda actual (recuadro de las espadas)
+            text_shadow(
+                surface,
+                f"Ronda {session.wave}",
+                self.hordas_round_font,
+                (255, 225, 110),
+                self.hordas_wave_center,
+            )
+
+            # Barras de dificultad dinámicas:
+            # 1..8 -> verde | 9..14 -> amarillo | 15+ -> rojo
+            if session.wave <= 8:
+                active_idx = 0
+                glow_color = (120, 255, 160)
+            elif session.wave < 15:
+                active_idx = 1
+                glow_color = (255, 240, 120)
+            else:
+                active_idx = 2
+                glow_color = (255, 120, 120)
+
+            for idx, rect in enumerate(self.hordas_diff_rects):
+                if idx != active_idx:
+                    surface.blit(self._dim_overlays[idx], rect.topleft)
+                else:
+                    pygame.draw.rect(surface, glow_color, rect, width=2, border_radius=4)

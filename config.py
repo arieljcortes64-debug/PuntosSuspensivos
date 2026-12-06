@@ -24,6 +24,8 @@ PLAYERSPRITE2 = SKINENEMY
 
 TANKBODY_FRAMES = [f"Source/Sprites/Player/tank_body_{i}.png" for i in range(1, 5)]
 TANKTURRET_FRAMES = [f"Source/Sprites/Player/tank_turret_{i}.png" for i in range(1, 5)]
+BULLET_FRAMES = [f"Source/Sprites/Objects/bullet_{i}.png" for i in range(1, 5)]
+EXPLOSION_FRAMES = [f"Source/Sprites/Objects/explosion_{i}.png" for i in range(1, 7)]
 
 TANK_SKINS = {
     "default": {
@@ -73,28 +75,33 @@ TANK_SKINS = {
 DROP_TYPES = {
     "shield": {
         "color": (90, 210, 255),
-        "sprite": "Source/Sprites/Drops/drop_shield.png",
-        "weight": 25,
+        "sprite": "Source/Sprites/Objects/orb_shield.png",
+        "weight": 22 * 0.4,
     },
     "crossbow": {
         "color": (255, 165, 50),
-        "sprite": "Source/Sprites/Drops/drop_crossbow.png",
-        "weight": 25,
+        "sprite": "Source/Sprites/Objects/orb_crossbow.png",
+        "weight": 22 * 0.4,
     },
     "heal": {
         "color": (80, 230, 110),
-        "sprite": "Source/Sprites/Drops/drop_heal.png",
-        "weight": 20,
+        "sprite": "Source/Sprites/Objects/orb_heal.png",
+        "weight": 18 * 0.4,
     },
     "rapid_fire": {
-        "color": (230, 70, 230),
-        "sprite": "Source/Sprites/Drops/drop_rapid_fire.png",
-        "weight": 15,
+        "color": (255, 220, 70),
+        "sprite": "Source/Sprites/Objects/orb_speed.png",
+        "weight": 16 * 0.4,
     },
     "speed": {
         "color": (255, 240, 80),
-        "sprite": "Source/Sprites/Drops/drop_speed.png",
-        "weight": 15,
+        "sprite": "Source/Sprites/Objects/orb_speed.png",
+        "weight": 12 * 0.4,
+    },
+    "instakill": {
+        "color": (235, 65, 85),
+        "sprite": "Source/Sprites/Objects/orb_instakill.png",
+        "weight": 10,
     },
 }
 
@@ -108,11 +115,13 @@ MAP_PREVIEWS = {
     "default": "Source/Sprites/Map/MapDefault.png",
     "desert": "Source/Sprites/Map/MapDesert.png",
     "factory": "Source/Sprites/Map/MapFactory.png",
+    "hordas": "Source/Sprites/Map/MapHordas.png",
 }
 MAPS = {
     "default": "Source/Sprites/Map/MapDefault.tmx",
     "desert": "Source/Sprites/Map/MapDesert.tmx",
     "factory": "Source/Sprites/Map/MapFactory.tmx",
+    "hordas": "Source/Sprites/Map/MapHordas.tmx",
 }
 
 GUISPRITES = {
@@ -135,6 +144,11 @@ GUISPRITES = {
     "pausa": "Source/Sprites/GUI/pausa.png",
     "victory": "Source/Sprites/GUI/victory.png",
     "defeat": "Source/Sprites/GUI/defeat.png",
+    "hud": "Source/Sprites/GUI/HUD.png",
+    "hud_hordas": "Source/Sprites/GUI/HUD_hordas.png",
+    "icon_crossbow": "Source/Sprites/GUI/CrossBow.png",
+    "icon_instakill": "Source/Sprites/GUI/InstaKill.png",
+    "icon_shoot_speed": "Source/Sprites/GUI/ShootSpeed.png",
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"
@@ -175,7 +189,7 @@ BOT_DIFFICULTIES = {
         "keep_distance": 170,
         "dodge_chance": 0.95,
         "orb_seek_range": 350,
-    }
+    },
 }
 
 # Controles

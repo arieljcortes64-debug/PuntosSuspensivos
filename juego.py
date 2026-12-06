@@ -37,11 +37,15 @@ def start_or_reload_match(session, menu_config):
             map_name=menu_config.map_name,
             mode=menu_config.mode,
             bot_difficulty=menu_config.bot_difficulty,
+            p1_skin=menu_config.p1_skin,
+            p2_skin=menu_config.p2_skin,
         )
     session.load_match(
         map_name=menu_config.map_name,
         mode=menu_config.mode,
         bot_difficulty=menu_config.bot_difficulty,
+        p1_skin=menu_config.p1_skin,
+        p2_skin=menu_config.p2_skin,
     )
     return session
 
@@ -124,8 +128,8 @@ while True:
             if session.mode == "hordas":
                 result_screen.set_result(
                     False,
-                    f"LLEGASTE A LA OLEADA {session.wave}",
-                    f"Bajas totales: {session.player1.score}",
+                    f"LLEGASTE A LA RONDA {session.wave}",
+                    f"Score: {getattr(session, 'hordas_score', 0)}  |  Bajas: {session.player1.score}",
                 )
             else:
                 is_win = (session.winner == "Jugador 1") or (
@@ -133,7 +137,7 @@ while True:
                 )
                 result_screen.set_result(
                     is_win,
-                    f"GANADOR: {session.winner}",
+                    f"Ganador: {session.winner}",
                     f"Rondas: {session.player1.score} - {session.player2.score}",
                 )
             current_state = "result"
