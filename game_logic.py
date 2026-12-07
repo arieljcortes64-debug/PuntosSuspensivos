@@ -4,10 +4,10 @@ import random
 import pygame
 from pytmx.util_pygame import load_pygame
 import os
+from sfx import *
 
 import config as st
 from additions import mapping
-
 
 # CAMBIO: Caché global y helpers para cargar una sola vez los frames animados de
 # skins (cuerpo + torreta con pivote centrado), balas (bullet_1..4) y explosiones (explosion_1..6).
@@ -208,9 +208,9 @@ class Bullet(pygame.sprite.Sprite):
         self.pos += self.direction * self.speed
         center = (round(self.pos.x), round(self.pos.y))
 
-        frame_idx = ((pygame.time.get_ticks() - self.spawn_time) // self.frame_ms) % len(
-            self.frames
-        )
+        frame_idx = (
+            (pygame.time.get_ticks() - self.spawn_time) // self.frame_ms
+        ) % len(self.frames)
         self.image = self.frames[frame_idx]
         self.rect = self.image.get_rect(center=center)
         self.hitbox.center = center
@@ -219,6 +219,7 @@ class Bullet(pygame.sprite.Sprite):
             if self.hitbox.colliderect(wall):
                 if self.explosions_group is not None:
                     self.explosions_group.add(Explosion(center, size=48))
+                play_sfx("bullet_wall_hit")
                 self.kill()
                 return
 
@@ -259,18 +260,23 @@ class DropOrb(pygame.sprite.Sprite):
         now = pygame.time.get_ticks()
         if self.drop_type == "shield":
             player.has_shield = True
+            play_sfx("pickup_shield")
         elif self.drop_type == "crossbow":
             player.special_ammo += 1
+            play_sfx("pickup_powerup")
         elif self.drop_type == "heal":
             player.hearts = min(player.max_hearts, player.hearts + 1)
+            play_sfx("pickup_heal")
         elif self.drop_type == "rapid_fire":
             player.rapid_fire_until = now + 6000
+            play_sfx("pickup_powerup")
         elif self.drop_type == "speed":
             player.speed_boost_until = now + 5000
+            play_sfx("pickup_powerup")
         elif self.drop_type == "instakill":
             player.instakill_charges = getattr(player, "instakill_charges", 0) + 1
+            play_sfx("pickup_instakill")
         self.kill()
-
 
     @staticmethod
     def spawn_random(walls, drops_group, max_drops=3):
@@ -317,7 +323,9 @@ class Player(pygame.sprite.Sprite):
         # carga los 4 frames animados del cuerpo y los 4 de la torreta desde config.TANK_SKINS,
         # y mantiene ángulos independientes para el cuerpo (movimiento) y la torreta (apuntado/mouse).
         self.skin = skin if skin in st.TANK_SKINS else "default"
-        self.body_frames, self.turret_frames = _load_skin_frames(self.skin, body_width=54)
+        self.body_frames, self.turret_frames = _load_skin_frames(
+            self.skin, body_width=54
+        )
         self.body_frame_index = 0
         self.last_body_anim_time = 0
         self.body_anim_ms = 85
@@ -377,7 +385,7 @@ class Player(pygame.sprite.Sprite):
         self.last_path_time = 0
         self.strafe_dir = random.choice((-1, 1))
         self.last_strafe_change = 0
-        
+
         if self.control_mode == "bot":
             self.base_speed = speed * self.bot_config["speed_mult"]
             self.base_shoot_cooldown = self.bot_config["shoot_cooldown"]
@@ -404,7 +412,9 @@ class Player(pygame.sprite.Sprite):
                 self.body_angle = math.degrees(math.atan2(-move_dir.y, move_dir.x)) - 90
             if now - self.last_body_anim_time >= self.body_anim_ms:
                 self.last_body_anim_time = now
-                self.body_frame_index = (self.body_frame_index + 1) % len(self.body_frames)
+                self.body_frame_index = (self.body_frame_index + 1) % len(
+                    self.body_frames
+                )
 
         frame = self.body_frames[self.body_frame_index]
         self.image = pygame.transform.rotate(frame, self.body_angle)
@@ -421,7 +431,6 @@ class Player(pygame.sprite.Sprite):
         turret_frame = self.turret_frames[frame_idx]
         rotated_turret = pygame.transform.rotate(turret_frame, self.turret_angle)
         surface.blit(rotated_turret, rotated_turret.get_rect(center=self.hitbox.center))
-
 
     def _step_dash(self):
         """Si el tanque está en medio de un dash, aplica el impulso y devuelve True."""
@@ -441,6 +450,7 @@ class Player(pygame.sprite.Sprite):
         self.last_dash_time = now
         self.dash_until = now + self.dash_duration
         self.dash_direction = self.movement.last_move_dir.copy()
+        play_sfx("dash", volume_mult=0.5 if self.control_mode == "bot" else 1.0)
 
     # CAMBIO: shoot y shoot_special activan la animación de disparo de la torreta (turret_anim_start)
     # y pasan explosions_group a Bullet para que genere explosiones al impactar.
@@ -459,6 +469,11 @@ class Player(pygame.sprite.Sprite):
         if self.instakill_charges > 0:
             self.instakill_charges -= 1
             damage = 99
+
+        play_sfx(
+            "shoot_instakill" if damage == 99 else "shoot",
+            volume_mult=0.6 if self.control_mode == "bot" else 1.0,
+        )
 
         spawn_pos = pygame.math.Vector2(self.hitbox.center) + direction * 42
         bullet = Bullet(
@@ -482,6 +497,10 @@ class Player(pygame.sprite.Sprite):
         self.last_special_time = now
         self.turret_anim_start = now
         self.special_ammo -= 1
+        play_sfx(
+            "shoot_special",
+            volume_mult=0.7 if self.control_mode == "bot" else 1.0,
+        )
 
         for angle in (-12, 0, 12):
             direction = self.aim_direction.rotate(angle)
@@ -500,15 +519,19 @@ class Player(pygame.sprite.Sprite):
     def take_damage(self, amount=1, attacker=None):
         if self.has_shield:
             self.has_shield = False
+            play_sfx("shield_break")
             return
 
         self.hearts = max(0, self.hearts - amount)
         self.last_damage_time = pygame.time.get_ticks()
         if self.hearts == 0:
+            play_sfx("tank_explosion")
             if attacker is not None:
                 attacker.score += 1
             self.death_time = pygame.time.get_ticks()
             self.kill()
+        else:
+            play_sfx("tank_hit")
 
     def respawn(self, players_group):
         self.hearts = self.max_hearts
@@ -665,7 +688,9 @@ class Player(pygame.sprite.Sprite):
     ):
         if self.control_mode == "bot":
             if target is not None:
-                self.update_bot(target, bullets_group, explosions_group=explosions_group)
+                self.update_bot(
+                    target, bullets_group, explosions_group=explosions_group
+                )
 
         elif self.control_mode == "remote":
             if remote_data is not None:
@@ -708,6 +733,7 @@ class Player(pygame.sprite.Sprite):
                 )
                 if wants_to_shoot:
                     self.shoot(bullets_group, explosions_group=explosions_group)
+
     def current_speed(self):
         mult = 1.35 if pygame.time.get_ticks() < self.speed_boost_until else 1.0
         return self.base_speed * mult
@@ -715,7 +741,6 @@ class Player(pygame.sprite.Sprite):
     def _current_shoot_cooldown(self):
         mult = 0.5 if pygame.time.get_ticks() < self.rapid_fire_until else 1.0
         return self.base_shoot_cooldown * mult
-
 
 
 class GameSession:
@@ -749,7 +774,9 @@ class GameSession:
         if bg_path and os.path.exists(bg_path):
             bg = pygame.image.load(bg_path).convert()
             bg = pygame.transform.scale(bg, (st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
-            overlay = pygame.Surface((st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA)
+            overlay = pygame.Surface(
+                (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA
+            )
             overlay.fill((10, 13, 22, 135))
             bg.blit(overlay, (0, 0))
             return bg
@@ -777,7 +804,7 @@ class GameSession:
         self.winner = None
         # CAMBIO: Puntuación progresiva del modo Hordas (da más puntos por baja en rondas más altas).
         self.hordas_score = 0
-        
+
         # CAMBIO: Se reemplazo la variable CURRENT_MAP por la MAPS la cual es un diccionario que contiene todos los
         # mapas y que recive "default", "desert", "factory"
 
@@ -849,8 +876,10 @@ class GameSession:
 
     def set_paused(self, value):
         self.paused = bool(value)
+
     def toggle_pause(self):
         self.paused = not self.paused
+
     def retry(self):
         self.load_match(
             self.map_name,
@@ -862,9 +891,9 @@ class GameSession:
             p2_skin=self.p2_skin,
         )
 
-
     def _spawn_wave(self):
         self.enemies.empty()
+        play_sfx("new_wave")
         for i in range(self.wave):
             offset_y = (i % 3 - 1) * 40
             candidate = (self.spawnp2[0], self.spawnp2[1] + offset_y)
@@ -1029,6 +1058,7 @@ class GameSession:
         else:
             screen.fill((30, 30, 30))
         screen.blit(self.game_surface, self.game_rect)
+
 
 class Pathfinder:
     """Búsqueda de rutas A* en 8 direcciones (con diagonales sin cortar esquinas)."""

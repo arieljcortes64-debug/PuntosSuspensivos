@@ -2,6 +2,7 @@ from dataclasses import dataclass
 import pygame
 import config as st
 import os
+from sfx import play_sfx, sfx_volume
 
 _FONT_CACHE = {}
 
@@ -84,6 +85,7 @@ class MenuConfig:
     mode: str = "bot"
     bot_difficulty: str = "medio"
     music_volume: float = 0.5
+    sfx_volume: float = 0.75
     fullscreen: bool = False
     p1_skin: str = "default"
     p2_skin: str = "carmesi"
@@ -101,6 +103,7 @@ class UiButton:
         font_size=32,
         text_color=(245, 245, 245),
         action=None,
+        click_sound="auto",
     ):
         self.text = text
         self.center = center
@@ -108,6 +111,14 @@ class UiButton:
         self.action = action
         self.font = get_font(font_size)
         self.hovered = False
+        if click_sound == "auto":
+            self.click_sound = (
+                "ui_back"
+                if (style == "b_red" or action in ("main_menu", "mode_select", "quit"))
+                else "ui_click"
+            )
+        else:
+            self.click_sound = click_sound
 
         self.img_normal = load_image(st.GUISPRITES[style], size)
         hover_size = (int(size[0] * 1.06), int(size[1] * 1.06))
@@ -117,14 +128,20 @@ class UiButton:
         self.hover_rect = self.img_hover.get_rect(center=center)
 
     def update(self, mouse_pos):
+        was_hovered = self.hovered
         self.hovered = self.rect.collidepoint(mouse_pos)
+        if self.hovered and not was_hovered:
+            play_sfx("ui_hover")
 
     def is_clicked(self, event):
-        return (
+        clicked = (
             event.type == pygame.MOUSEBUTTONDOWN
             and event.button == 1
             and self.rect.collidepoint(event.pos)
         )
+        if clicked and self.click_sound:
+            play_sfx(self.click_sound)
+        return clicked
 
     def draw(self, surface):
         if self.hovered:
@@ -155,6 +172,7 @@ class UiSelector:
             size=(76, 66),
             style="b_blue",
             font_size=30,
+            click_sound=None,
         )
         self.next_btn = UiButton(
             ">",
@@ -162,6 +180,7 @@ class UiSelector:
             size=(76, 66),
             style="b_blue",
             font_size=30,
+            click_sound=None,
         )
 
     @property
@@ -188,9 +207,11 @@ class UiSelector:
             return False
         if self.prev_btn.is_clicked(event):
             self.index = (self.index - 1) % len(self.options)
+            play_sfx("ui_switch")
             return True
         if self.next_btn.is_clicked(event):
             self.index = (self.index + 1) % len(self.options)
+            play_sfx("ui_switch")
             return True
         return False
 
@@ -281,6 +302,7 @@ class ControlsScreen:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
             return "main_menu"
         if self.back_btn.is_clicked(event):
             return self.back_btn.action
@@ -313,20 +335,33 @@ class SettingsScreen:
                 (0.75, "75%"),
                 (1.0, "100%"),
             ],
-            center=(cx, 410),
+            center=(cx, 340),
         )
         self.volume_selector.set_value(self.config.music_volume)
+
+        self.sfx_selector = UiSelector(
+            label="Volumen de Efectos (SFX)",
+            options=[
+                (0.0, "0%"),
+                (0.25, "25%"),
+                (0.5, "50%"),
+                (0.75, "75%"),
+                (1.0, "100%"),
+            ],
+            center=(cx, 510),
+        )
+        self.sfx_selector.set_value(self.config.sfx_volume)
 
         self.screen_selector = UiSelector(
             label="Modo de Pantalla",
             options=[(False, "Ventana"), (True, "Pantalla Completa")],
-            center=(cx, 600),
+            center=(cx, 680),
         )
         self.screen_selector.set_value(self.config.fullscreen)
 
         self.back_btn = UiButton(
             "Volver",
-            center=(cx, 860),
+            center=(cx, 880),
             size=(340, 95),
             style="b_red",
             action="main_menu",
@@ -334,17 +369,24 @@ class SettingsScreen:
 
     def update(self, mouse_pos):
         self.volume_selector.update(mouse_pos)
+        self.sfx_selector.update(mouse_pos)
         self.screen_selector.update(mouse_pos)
         self.back_btn.update(mouse_pos)
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
             return "main_menu"
 
         if self.volume_selector.handle_event(event):
             self.config.music_volume = self.volume_selector.value
             if pygame.mixer.get_init():
                 pygame.mixer.music.set_volume(self.config.music_volume)
+
+        if self.sfx_selector.handle_event(event):
+            self.config.sfx_volume = self.sfx_selector.value
+            sfx_volume(self.config.sfx_volume)
+            play_sfx("ui_switch")
 
         if self.screen_selector.handle_event(event):
             self.config.fullscreen = self.screen_selector.value
@@ -360,6 +402,7 @@ class SettingsScreen:
         text_shadow(surface, "AJUSTES", self.title_font, (255, 225, 110), (cx, 150))
 
         self.volume_selector.draw(surface)
+        self.sfx_selector.draw(surface)
         self.screen_selector.draw(surface)
         self.back_btn.draw(surface)
 
@@ -496,6 +539,7 @@ class ModeSelect:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
             return "main_menu"
 
         if self.mode_selector.handle_event(event):
@@ -665,6 +709,7 @@ class SkinSelector:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
             return "mode_select"
         if self.p1_selector.handle_event(event):
             self.config.p1_skin = self.p1_selector.value
@@ -758,6 +803,7 @@ class LanLobbyScreen:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
             return "mode_select"
         if self.role_select.handle_event(event):
             self.config.lan_role = self.role_select.value
@@ -843,7 +889,13 @@ class PauseOverlay:
         self.pausa_rect = self.pausa_img.get_rect(center=(cx, 255))
 
         self.buttons = [
-            UiButton("Resumir", center=(cx, 540), style="b_gold", action="resume"),
+            UiButton(
+                "Resumir",
+                center=(cx, 540),
+                style="b_gold",
+                action="resume",
+                click_sound="ui_pause",
+            ),
             UiButton("Reintentar", center=(cx, 675), style="b_blue", action="restart"),
             UiButton("Volver", center=(cx, 810), style="b_red", action="main_menu"),
         ]
@@ -854,6 +906,7 @@ class PauseOverlay:
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_pause")
             return "resume"
         for btn in self.buttons:
             if btn.is_clicked(event):
@@ -915,8 +968,10 @@ class ResultScreen:
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
+                play_sfx("ui_back")
                 return "main_menu"
             if event.key == pygame.K_RETURN:
+                play_sfx("ui_click")
                 return "start_match"
         if self.replay_btn.is_clicked(event):
             return self.replay_btn.action

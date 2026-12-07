@@ -4,10 +4,12 @@ import config as st
 import os
 from game_logic import GameSession
 from gui import *
+from sfx import *
 
 # config en general wiwiwi
 
 pygame.init()
+init_audio()
 screen = set_display()
 clock = pygame.time.Clock()
 
@@ -51,6 +53,7 @@ def start_or_reload_match(session, menu_config):
 
 
 menu_config = MenuConfig()
+sfx_volume(menu_config.sfx_volume)
 screens = {
     "main_menu": MainMenu(),
     "mode_select": ModeSelect(menu_config),
@@ -77,6 +80,7 @@ while True:
             sys.exit()
         if current_state == "playing":
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                play_sfx("ui_pause")
                 current_state = "paused"
 
         elif current_state == "paused":
@@ -131,6 +135,7 @@ while True:
                     f"LLEGASTE A LA RONDA {session.wave}",
                     f"Score: {getattr(session, 'hordas_score', 0)}  |  Bajas: {session.player1.score}",
                 )
+                play_sfx("defeat")
             else:
                 is_win = (session.winner == "Jugador 1") or (
                     session.mode == "1v1_local"
@@ -140,6 +145,7 @@ while True:
                     f"Ganador: {session.winner}",
                     f"Rondas: {session.player1.score} - {session.player2.score}",
                 )
+                play_sfx("victory" if is_win else "defeat")
             current_state = "result"
             play_music("menu_music", menu_config.music_volume)
 

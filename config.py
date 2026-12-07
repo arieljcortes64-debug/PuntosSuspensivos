@@ -214,3 +214,38 @@ DEFAULT_P2_CONTROLS = {
     "dash": pygame.K_RSHIFT,
     "special": pygame.K_RCTRL,
 }
+
+SFX = {
+    "shoot": "Source/SFX/shoot.wav",
+    "shoot_special": "Source/SFX/shoot_special.wav",
+    "shoot_instakill": "Source/SFX/shoot_instakill.wav",
+    "bullet_wall_hit": "Source/SFX/bullet_wall_hit.wav",
+    "tank_hit": "Source/SFX/tank_hit.wav",
+    "shield_break": "Source/SFX/shield_break.wav",
+    "tank_explosion": "Source/SFX/tank_explosion.wav",
+    "dash": "Source/SFX/dash.wav",
+    "pickup_heal": "Source/SFX/pickup_heal.wav",
+    "pickup_shield": "Source/SFX/pickup_shield.wav",
+    "pickup_powerup": "Source/SFX/pickup_powerup.wav",
+    "pickup_instakill": "Source/SFX/pickup_instakill.wav",
+    "new_wave": "Source/SFX/new_wave.wav",
+    "victory": "Source/SFX/victory.wav",
+    "defeat": "Source/SFX/defeat.wav",
+    "ui_hover": "Source/SFX/ui_hover.wav",
+    "ui_click": "Source/SFX/ui_click.wav",
+    "ui_switch": "Source/SFX/ui_switch.wav",
+    "ui_back": "Source/SFX/ui_back.wav",
+    "ui_pause": "Source/SFX/ui_pause.wav",
+}
+
+SFX_VOLUME = {
+    "bullet_wall_hit": 0.32,
+    "ui_hover": 0.35,
+    "shoot": 0.75,
+}
+
+SFX_DELAY = {
+    "bullet_wall_hit": 85,
+    "shoot": 45,
+    "ui_hover": 40,
+}
