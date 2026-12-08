@@ -25,9 +25,13 @@ def pop_captured_sfx():
 
 
 def init_audio(num_channels=24):
-    if not pygame.mixer.get_init():
-        pygame.mixer.init()
-    pygame.mixer.set_num_channels(num_channels)
+    try:
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        pygame.mixer.set_num_channels(num_channels)
+        return True
+    except pygame.error:
+        return False
 
 
 def sfx_volume(volume):
@@ -57,7 +61,8 @@ def play_sfx(key, volume_mult=1.0):
     if SFX_VOLUME <= 0.0:
         return
     if not pygame.mixer.get_init():
-        init_audio()
+        if not init_audio():
+            return
 
     cooldown = st.SFX_DELAY.get(key, 0)
     now = pygame.time.get_ticks()

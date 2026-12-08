@@ -37,7 +37,9 @@ def play_music(track_key, volume):
             pass
 
 
-def start_or_reload_match(session, menu_config, rounds_to_win=None):
+def start_or_reload_match(
+    session, menu_config, rounds_to_win=None, ctf_p2_mode=None
+):
     is_custom = menu_config.bot_difficulty == "custom"
     kwargs = {
         "map_name": menu_config.map_name,
@@ -53,11 +55,16 @@ def start_or_reload_match(session, menu_config, rounds_to_win=None):
         kwargs["custom_bot_config"] = (
             dict(menu_config.custom_bot_config) if is_custom else None
         )
+    if ctf_p2_mode is not None and "ctf_p2_mode" in supported:
+        kwargs["ctf_p2_mode"] = ctf_p2_mode
 
     if session is None:
         return GameSession(**kwargs)
     session.load_match(**kwargs)
     return session
+
+
+last_ctf_p2_mode = "bot"
 
 
 menu_config = MenuConfig()
@@ -207,10 +214,13 @@ while True:
                     lan_server.send_control("retry")
                     lan_server.send_state(session.get_network_state())
                 elif lan_role == "client" and lan_client is not None:
+                    lan_client.clear_latest_state()
                     lan_client.send_control("retry")
                     session.set_paused(False)
                 else:
-                    session = start_or_reload_match(session, menu_config)
+                    session = start_or_reload_match(
+                        session, menu_config, ctf_p2_mode=last_ctf_p2_mode
+                    )
                 current_state = "playing"
             elif action == "main_menu":
                 cleanup_lan()
@@ -225,10 +235,13 @@ while True:
                     lan_server.send_control("retry")
                     lan_server.send_state(session.get_network_state())
                 elif lan_role == "client" and lan_client is not None:
+                    lan_client.clear_latest_state()
                     lan_client.send_control("retry")
                     session.retry()
                 else:
-                    session = start_or_reload_match(session, menu_config)
+                    session = start_or_reload_match(
+                        session, menu_config, ctf_p2_mode=last_ctf_p2_mode
+                    )
                 track = (
                     "infinito_music" if menu_config.mode == "hordas" else "pvp_music"
                 )
@@ -308,7 +321,13 @@ while True:
                 cleanup_lan()
             elif action == "start_match":
                 cleanup_lan()
-                session = start_or_reload_match(session, menu_config)
+                if current_state == "pvp_menu":
+                    last_ctf_p2_mode = "local"
+                elif current_state == "pvbot_menu":
+                    last_ctf_p2_mode = "bot"
+                session = start_or_reload_match(
+                    session, menu_config, ctf_p2_mode=last_ctf_p2_mode
+                )
                 track = (
                     "infinito_music" if menu_config.mode == "hordas" else "pvp_music"
                 )
@@ -414,6 +433,7 @@ while True:
                     if paused_val:
                         current_state = "paused"
                 elif ctrl.get("tipo") == "retry":
+                    lan_client.clear_latest_state()
                     session.retry()
 
             if current_state == "playing":
@@ -424,7 +444,9 @@ while True:
                     lan_client.send_input(**inp)
                     net_state = lan_client.get_latest_state()
                     if net_state is not None:
-                        session.apply_network_state(net_state)
+                        session.apply_network_state(net_state, play_sfx_events=False)
+                    for sfx_key in lan_client.pop_sfx_events():
+                        play_sfx(sfx_key)
 
         else:
             session.update(mouse_pos=mouse_pos)
@@ -445,6 +467,8 @@ while True:
                         session.set_paused(False)
                         current_state = "playing"
                     elif ctrl.get("tipo") == "retry":
+                        if lan_role == "client" and lan_client is not None:
+                            lan_client.clear_latest_state()
                         session.retry()
                         if lan_role == "host":
                             lan_server.send_state(session.get_network_state())
@@ -465,6 +489,8 @@ while True:
             if net is not None:
                 for ctrl in net.pop_control_events():
                     if ctrl.get("tipo") == "retry":
+                        if lan_role == "client" and lan_client is not None:
+                            lan_client.clear_latest_state()
                         session.retry()
                         if lan_role == "host":
                             lan_server.send_state(session.get_network_state())

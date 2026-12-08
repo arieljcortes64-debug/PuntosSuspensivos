@@ -180,6 +180,7 @@ class Bullet(pygame.sprite.Sprite):
         self.pos = pygame.math.Vector2(pos)
         self.direction = direction.normalize()
         self.owner = owner
+        self.owner_is_bot = getattr(owner, "control_mode", None) == "bot"
         self.walls = walls or []
         self.speed = speed
         self.damage = damage
@@ -197,6 +198,13 @@ class Bullet(pygame.sprite.Sprite):
         self.rect = self.image.get_rect(center=self.pos)
         self.hitbox = pygame.Rect(0, 0, 14, 14)
         self.hitbox.center = (round(self.pos.x), round(self.pos.y))
+        if self.walls:
+            tile_size, cols, rows, _ = Pathfinder._get_grid(self.walls)
+            self.max_x = max(st.WINDOW_WIDTH, cols * tile_size)
+            self.max_y = max(st.WINDOW_HEIGHT, rows * tile_size)
+        else:
+            self.max_x = st.WINDOW_WIDTH
+            self.max_y = st.WINDOW_HEIGHT
 
     def update(self):
         self.pos += self.direction * self.speed
@@ -218,9 +226,7 @@ class Bullet(pygame.sprite.Sprite):
                 self.kill()
                 return
 
-        if not (
-            0 <= self.pos.x <= st.WINDOW_WIDTH and 0 <= self.pos.y <= st.WINDOW_HEIGHT
-        ):
+        if not (0 <= self.pos.x <= self.max_x and 0 <= self.pos.y <= self.max_y):
             self.kill()
 
 
@@ -273,21 +279,54 @@ class DropOrb(pygame.sprite.Sprite):
         self.kill()
 
     @staticmethod
-    def spawn_random(walls, drops_group, max_drops=3):
+    def spawn_random(
+        walls,
+        drops_group,
+        max_drops=3,
+        near_pos=None,
+        near_radius=950,
+        players_group=None,
+    ):
         if not walls or len(drops_group) >= max_drops:
             return
 
-        tile_size = walls[0].width
-        blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
-        cols = max(w.right for w in walls) // tile_size
-        rows = max(w.bottom for w in walls) // tile_size
+        tile_size, cols, rows, blocked = Pathfinder._get_grid(walls)
+        occupied = {
+            (d.rect.centerx // tile_size, d.rect.centery // tile_size)
+            for d in drops_group
+        }
+        if players_group is not None:
+            for p in players_group:
+                if p.alive():
+                    occupied.add(
+                        (p.hitbox.centerx // tile_size, p.hitbox.centery // tile_size)
+                    )
+
+        if near_pos is not None:
+            rad_tiles = max(2, int(near_radius // tile_size))
+            cx = int(near_pos[0]) // tile_size
+            cy = int(near_pos[1]) // tile_size
+            x_min = max(1, cx - rad_tiles)
+            x_max = min(cols - 1, cx + rad_tiles + 1)
+            y_min = max(1, cy - rad_tiles)
+            y_max = min(rows - 1, cy + rad_tiles + 1)
+        else:
+            x_min, x_max = 1, cols - 1
+            y_min, y_max = 1, rows - 1
 
         free_tiles = [
             (x, y)
-            for x in range(1, cols - 1)
-            for y in range(1, rows - 1)
-            if (x, y) not in blocked
+            for x in range(x_min, x_max)
+            for y in range(y_min, y_max)
+            if (x, y) not in blocked and (x, y) not in occupied
         ]
+        if not free_tiles and near_pos is not None:
+            free_tiles = [
+                (x, y)
+                for x in range(1, cols - 1)
+                for y in range(1, rows - 1)
+                if (x, y) not in blocked and (x, y) not in occupied
+            ]
         if not free_tiles:
             return
 
@@ -764,7 +803,8 @@ class Player(pygame.sprite.Sprite):
         drops_group=None,
         objective_pos=None,
     ):
-        if target is None or not target.alive():
+        target_alive = target is not None and target.alive()
+        if not target_alive and objective_pos is None:
             return
 
         now = pygame.time.get_ticks()
@@ -777,16 +817,24 @@ class Player(pygame.sprite.Sprite):
                 self.hitbox.centery - prev_pos[1],
             )
             self._update_body_visual(self.hitbox.center != prev_pos)
-            self.aim_at(target.hitbox.center)
+            if target_alive:
+                self.aim_at(target.hitbox.center)
+            elif objective_pos is not None:
+                self.aim_at(objective_pos)
             return
 
         evade_dir = self._get_evade_direction(bullets_group)
 
-        to_target = pygame.math.Vector2(target.hitbox.center) - pygame.math.Vector2(
-            self.hitbox.center
-        )
-        distance = to_target.length()
-        can_see_target = self.has_line_of_sight(target)
+        if target_alive:
+            to_target = pygame.math.Vector2(target.hitbox.center) - pygame.math.Vector2(
+                self.hitbox.center
+            )
+            distance = to_target.length()
+            can_see_target = self.has_line_of_sight(target)
+        else:
+            to_target = pygame.math.Vector2(0, 0)
+            distance = float("inf")
+            can_see_target = False
 
         near_orb = (
             None if objective_pos is not None else self._find_nearest_orb(drops_group)
@@ -853,18 +901,21 @@ class Player(pygame.sprite.Sprite):
             self.hitbox.centery - prev_pos[1],
         )
         self._update_body_visual(self.hitbox.center != prev_pos)
-        bullet_speed = 20 if self.special_ammo > 0 else 15
-        aim_point = self._predict_target_pos(target, bullet_speed=bullet_speed)
-        self.aim_at(aim_point)
-        if bullets_group is not None and can_see_target:
-            if self.special_ammo > 0:
-                self.shoot_special(bullets_group, explosions_group=explosions_group)
-            else:
-                self.shoot(
-                    bullets_group,
-                    spread_deg=self.bot_config["aim_spread"],
-                    explosions_group=explosions_group,
-                )
+        if target_alive:
+            bullet_speed = 20 if self.special_ammo > 0 else 15
+            aim_point = self._predict_target_pos(target, bullet_speed=bullet_speed)
+            self.aim_at(aim_point)
+            if bullets_group is not None and can_see_target:
+                if self.special_ammo > 0:
+                    self.shoot_special(bullets_group, explosions_group=explosions_group)
+                else:
+                    self.shoot(
+                        bullets_group,
+                        spread_deg=self.bot_config["aim_spread"],
+                        explosions_group=explosions_group,
+                    )
+        elif objective_pos is not None:
+            self.aim_at(objective_pos)
 
     def update(
         self,
@@ -958,9 +1009,12 @@ class GameSession:
         p1_skin="default",
         p2_skin="carmesi",
         custom_bot_config=None,
+        ctf_p2_mode="bot",
     ):
         self.map_manager = mapping()
         self.bg_surface = self._load_bg_surface()
+        self.match_seq = 0
+        self._pause_start = None
         self.load_match(
             map_name,
             mode,
@@ -970,6 +1024,7 @@ class GameSession:
             p1_skin=p1_skin,
             p2_skin=p2_skin,
             custom_bot_config=custom_bot_config,
+            ctf_p2_mode=ctf_p2_mode,
         )
 
     def _load_bg_surface(self):
@@ -995,6 +1050,7 @@ class GameSession:
         p1_skin="default",
         p2_skin="carmesi",
         custom_bot_config=None,
+        ctf_p2_mode="bot",
     ):
         self.map_name = map_name.lower()
         self.mode = mode.lower()
@@ -1004,6 +1060,9 @@ class GameSession:
         self.p1_skin = p1_skin
         self.p2_skin = p2_skin
         self.custom_bot_config = custom_bot_config
+        self.ctf_p2_mode = ctf_p2_mode.lower()
+        self.match_seq = getattr(self, "match_seq", 0) + 1
+        self._pause_start = None
         self.paused = False
         self.match_over = False
         self.winner = None
@@ -1017,8 +1076,30 @@ class GameSession:
         )
 
         self.game_surface = pygame.Surface(self.map_surface.get_size())
+        self.hud_height = 184
+        self.viewport_rect = pygame.Rect(
+            0,
+            self.hud_height,
+            st.WINDOW_WIDTH,
+            st.WINDOW_HEIGHT - self.hud_height,
+        )
+        map_w, map_h = self.map_surface.get_size()
+        self.use_camera = (
+            map_w > self.viewport_rect.width or map_h > self.viewport_rect.height
+        )
+        self.camera_x = 0.0
+        self.camera_y = 0.0
         self.game_rect = self.game_surface.get_rect(
             midbottom=(st.WINDOW_WIDTH // 2, st.WINDOW_HEIGHT)
+        )
+        self.enemy_spawns = self._extract_spawn_zones(tmx_data, 21, st.SCALED_MAP)
+        if not self.enemy_spawns:
+            self.enemy_spawns = [self.spawnp2]
+        self.minimap_size = (256, 128)
+        self.minimap_base = (
+            pygame.transform.smoothscale(self.map_surface, self.minimap_size)
+            if self.use_camera
+            else None
         )
 
         self.bullets = pygame.sprite.Group()
@@ -1029,12 +1110,27 @@ class GameSession:
         self.flag_p2 = None
         self.drop_interval = 6000
         self.last_drop_time = pygame.time.get_ticks()
-        for _ in range(3):
-            DropOrb.spawn_random(self.walls, self.drops, max_drops=3)
+        self.max_drops = 8 if self.use_camera else 3
+        for _ in range(self.max_drops):
+            DropOrb.spawn_random(
+                self.walls,
+                self.drops,
+                max_drops=self.max_drops,
+                near_pos=self.spawnp1 if self.use_camera else None,
+                near_radius=950,
+            )
 
+        local_two_players = self.mode == "1v1_local" or (
+            self.mode == "ctf" and self.ctf_p2_mode == "local"
+        )
+        p1_controls = (
+            {**st.DEFAULT_P1_CONTROLS, "shoot_mouse": None}
+            if local_two_players
+            else st.DEFAULT_P1_CONTROLS
+        )
         self.player1 = Player(
             pos=self.spawnp1,
-            controls=st.DEFAULT_P1_CONTROLS,
+            controls=p1_controls,
             walls=self.walls,
             skin=self.p1_skin,
         )
@@ -1076,14 +1172,19 @@ class GameSession:
             self.players.add(self.player2)
 
         elif self.mode == "ctf":
+            p2_controls = (
+                st.DEFAULT_P1_CONTROLS
+                if self.ctf_p2_mode == "remote"
+                else st.DEFAULT_P2_CONTROLS
+            )
             self.player2 = Player(
                 pos=self.spawnp2,
-                controls=st.DEFAULT_P2_CONTROLS,
+                controls=p2_controls,
                 walls=self.walls,
-                control_mode="bot",
+                control_mode=self.ctf_p2_mode,
                 bot_difficulty=self.bot_difficulty,
                 skin=self.p2_skin,
-                custom_bot_config=self.custom_bot_config
+                custom_bot_config=self.custom_bot_config,
             )
             self.players.add(self.player2)
             self.flag_p1 = Flag("P1", self.spawnp1)
@@ -1093,11 +1194,99 @@ class GameSession:
         elif self.mode == "hordas":
             self._spawn_wave()
 
+        self._update_camera()
+
+    @staticmethod
+    def _extract_spawn_zones(tmx_data, target_tile_id, scale):
+        tile_w = tmx_data.tilewidth * scale
+        tile_h = tmx_data.tileheight * scale
+        coords = set()
+        for layer in tmx_data.visible_layers:
+            if hasattr(layer, "data"):
+                for y, row in enumerate(layer.data):
+                    for x, gid in enumerate(row):
+                        if gid != 0 and tmx_data.tiledgidmap[gid] == target_tile_id:
+                            coords.add((x, y))
+
+        zones = []
+        visited = set()
+        for cell in sorted(coords):
+            if cell in visited:
+                continue
+            stack = [cell]
+            cluster = []
+            visited.add(cell)
+            while stack:
+                cx, cy = stack.pop()
+                cluster.append((cx, cy))
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nb = (cx + dx, cy + dy)
+                    if nb in coords and nb not in visited:
+                        visited.add(nb)
+                        stack.append(nb)
+            rects = [
+                pygame.Rect(gx * tile_w, gy * tile_h, tile_w, tile_h)
+                for gx, gy in cluster
+            ]
+            zones.append(rects[0].unionall(rects[1:]).center)
+        return zones
+
+    def _update_camera(self):
+        if not self.use_camera or self.player1 is None:
+            return
+        map_w, map_h = self.map_surface.get_size()
+        view_w, view_h = self.viewport_rect.size
+        target_x = self.player1.hitbox.centerx - view_w / 2
+        target_y = self.player1.hitbox.centery - view_h / 2
+        self.camera_x = max(0.0, min(float(map_w - view_w), target_x))
+        self.camera_y = max(0.0, min(float(map_h - view_h), target_y))
+        self.game_rect.topleft = (
+            self.viewport_rect.x - int(self.camera_x),
+            self.viewport_rect.y - int(self.camera_y),
+        )
+
     def set_paused(self, value):
-        self.paused = bool(value)
+        new_paused = bool(value)
+        if new_paused == self.paused:
+            return
+        now = pygame.time.get_ticks()
+        if new_paused:
+            self._pause_start = now
+        elif self._pause_start is not None:
+            paused_ms = max(0, now - self._pause_start)
+            self._pause_start = None
+            self._shift_timers(paused_ms)
+        self.paused = new_paused
+
+    def _shift_timers(self, delta_ms):
+        if delta_ms <= 0:
+            return
+        self.last_drop_time += delta_ms
+        all_players = set(self.players)
+        if self.player1 is not None:
+            all_players.add(self.player1)
+        if self.player2 is not None:
+            all_players.add(self.player2)
+        for p in all_players:
+            if p.rapid_fire_until > 0:
+                p.rapid_fire_until += delta_ms
+            if p.speed_boost_until > 0:
+                p.speed_boost_until += delta_ms
+            if p.dash_until > 0:
+                p.dash_until += delta_ms
+            if p.last_dash_time >= 0:
+                p.last_dash_time += delta_ms
+            if p.last_shot_time > 0:
+                p.last_shot_time += delta_ms
+            if p.last_special_time > 0:
+                p.last_special_time += delta_ms
+            if p.death_time is not None and not p.alive():
+                p.death_time += delta_ms
+            if p.comment_until > 0:
+                p.comment_until += delta_ms
 
     def toggle_pause(self):
-        self.paused = not self.paused
+        self.set_paused(not self.paused)
 
     def retry(self):
         self.load_match(
@@ -1109,21 +1298,92 @@ class GameSession:
             p1_skin=self.p1_skin,
             p2_skin=self.p2_skin,
             custom_bot_config=self.custom_bot_config,
+            ctf_p2_mode=self.ctf_p2_mode,
         )
 
     def _spawn_wave(self):
+        for old in list(self.enemies):
+            old.kill()
         self.enemies.empty()
         play_sfx("new_wave")
+
+        p1_pos = pygame.math.Vector2(self.player1.hitbox.center)
+        zones = list(self.enemy_spawns) if self.enemy_spawns else [self.spawnp2]
+        far_zones = [z for z in zones if p1_pos.distance_to(z) >= 350]
+        active_zones = far_zones if far_zones else zones
+        random.shuffle(active_zones)
+
+        tile_size, cols, rows, blocked = (
+            Pathfinder._get_grid(self.walls) if self.walls else (56, 32, 16, set())
+        )
+        p1_tile = (
+            self.player1.hitbox.centerx // tile_size,
+            self.player1.hitbox.centery // tile_size,
+        )
+        used_tiles = {p1_tile}
+        fallback_free = None
+        fallback_idx = 0
+
+        search_offsets = [(0, 0)]
+        for r in range(1, 6):
+            for ox in range(-r, r + 1):
+                for oy in range(-r, r + 1):
+                    if max(abs(ox), abs(oy)) == r:
+                        search_offsets.append((ox, oy))
+
         for i in range(self.wave):
-            offset_y = (i % 3 - 1) * 40
-            candidate = (self.spawnp2[0], self.spawnp2[1] + offset_y)
-            test_rect = pygame.Rect(0, 0, 48, 48)
-            test_rect.center = candidate
-            spawn = (
-                self.spawnp2
-                if any(test_rect.colliderect(w) for w in self.walls)
-                else candidate
-            )
+            base = active_zones[i % len(active_zones)]
+            bgx = int(base[0]) // tile_size
+            bgy = int(base[1]) // tile_size
+            spawn = None
+
+            for ox, oy in search_offsets:
+                gx, gy = bgx + ox, bgy + oy
+                if not (1 <= gx < cols - 1 and 1 <= gy < rows - 1):
+                    continue
+                if (gx, gy) in blocked or (gx, gy) in used_tiles:
+                    continue
+                candidate = (
+                    gx * tile_size + tile_size // 2,
+                    gy * tile_size + tile_size // 2,
+                )
+                test_rect = pygame.Rect(0, 0, 48, 48)
+                test_rect.center = candidate
+                if test_rect.colliderect(self.player1.hitbox):
+                    continue
+                used_tiles.add((gx, gy))
+                spawn = candidate
+                break
+
+            if spawn is None:
+                if fallback_free is None:
+                    fallback_free = [
+                        (x, y)
+                        for x in range(1, cols - 1)
+                        for y in range(1, rows - 1)
+                        if (x, y) not in blocked and (x, y) not in used_tiles
+                    ]
+                    random.shuffle(fallback_free)
+                while fallback_idx < len(fallback_free):
+                    gx, gy = fallback_free[fallback_idx]
+                    fallback_idx += 1
+                    if (gx, gy) in used_tiles:
+                        continue
+                    candidate = (
+                        gx * tile_size + tile_size // 2,
+                        gy * tile_size + tile_size // 2,
+                    )
+                    test_rect = pygame.Rect(0, 0, 48, 48)
+                    test_rect.center = candidate
+                    if test_rect.colliderect(self.player1.hitbox):
+                        continue
+                    used_tiles.add((gx, gy))
+                    spawn = candidate
+                    break
+
+            if spawn is None:
+                break
+
             bot = Player(
                 pos=spawn,
                 walls=self.walls,
@@ -1133,6 +1393,7 @@ class GameSession:
                 skin=self.p2_skin,
                 custom_bot_config=self.custom_bot_config,
             )
+            bot.last_path_time = pygame.time.get_ticks() - random.randint(0, 200)
             self.enemies.add(bot)
             self.players.add(bot)
 
@@ -1140,7 +1401,14 @@ class GameSession:
         now = pygame.time.get_ticks()
         if now - self.last_drop_time >= self.drop_interval:
             self.last_drop_time = now
-            DropOrb.spawn_random(self.walls, self.drops, max_drops=3)
+            DropOrb.spawn_random(
+                self.walls,
+                self.drops,
+                max_drops=self.max_drops,
+                near_pos=self.player1.hitbox.center if self.use_camera else None,
+                near_radius=950,
+                players_group=self.players,
+            )
 
         for drop in list(self.drops):
             for player in list(self.players):
@@ -1155,7 +1423,7 @@ class GameSession:
                     continue
                 if (
                     self.mode == "hordas"
-                    and bullet.owner in self.enemies
+                    and (bullet.owner in self.enemies or getattr(bullet, "owner_is_bot", False))
                     and player in self.enemies
                 ):
                     continue
@@ -1172,7 +1440,6 @@ class GameSession:
                     break
 
     def points_per_kill(self):
-        """Puntos por enemigo eliminado en Hordas (Ronda 1 = 5 pts, Ronda 10 = 20 pts)."""
         return 5 + ((self.wave - 1) * 5) // 3
 
     def _reset_round(self):
@@ -1245,21 +1512,10 @@ class GameSession:
                 self._handle_bullet_hits()
                 self._handle_drops()
 
-                if self.player1.score >= self.rounds_to_win:
-                    self.match_over = True
-                    self.winner = "Jugador 1"
-                elif self.player2.score >= self.rounds_to_win:
-                    self.match_over = True
-                    self.winner = "Bot" if self.mode == "bot" else "Jugador 2"
+                self._check_round_winner()
 
             else:
-                if self.player1.score >= self.rounds_to_win:
-                    self.match_over = True
-                    self.winner = "Jugador 1"
-                elif self.player2.score >= self.rounds_to_win:
-                    self.match_over = True
-                    self.winner = "Bot" if self.mode == "bot" else "Jugador 2"
-                else:
+                if not self._check_round_winner():
                     dead = self.player1 if not self.player1.alive() else self.player2
                     if pygame.time.get_ticks() - dead.death_time >= dead.respawn_delay:
                         self._reset_round()
@@ -1270,6 +1526,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
             elif (
                 pygame.time.get_ticks() - self.player1.death_time
@@ -1278,11 +1535,17 @@ class GameSession:
                 self.player1.respawn(self.players)
 
             if self.player2.alive():
-                bot_obj = (
-                    self.flag_p2.home_pos
-                    if self.flag_p1.carrier is self.player2
-                    else self.flag_p1.rect.center
-                )
+                if self.flag_p1.carrier is self.player2:
+                    if self.flag_p2.is_home:
+                        bot_obj = self.flag_p2.home_pos
+                    elif self.flag_p2.carrier is None:
+                        bot_obj = self.flag_p2.rect.center
+                    else:
+                        bot_obj = self.player1.hitbox.center
+                elif not self.flag_p2.is_home and self.flag_p2.carrier is None:
+                    bot_obj = self.flag_p2.rect.center
+                else:
+                    bot_obj = self.flag_p1.rect.center
                 self.player2.update(
                     self.bullets,
                     target=self.player1,
@@ -1322,11 +1585,18 @@ class GameSession:
                 self.bullets.update()
                 self._handle_bullet_hits()
                 self._handle_drops()
-                if len(self.enemies) == 0:
+                self._update_camera()
+                if not self.player1.alive():
+                    self.match_over = True
+                    self.winner = "Derrota"
+                elif len(self.enemies) == 0:
                     if self.max_waves is not None and self.wave >= self.max_waves:
                         self.match_over = True
                         self.winner = "P1"
                     else:
+                        for b in list(self.bullets):
+                            if b.owner is not self.player1:
+                                b.kill()
                         self.wave += 1
                         self.player1.hearts = self.player1.max_hearts
                         self._spawn_wave()
@@ -1334,8 +1604,36 @@ class GameSession:
                 self.match_over = True
                 self.winner = "Derrota"
 
+    def _check_round_winner(self):
+        p1_reached = self.player1.score >= self.rounds_to_win
+        p2_reached = self.player2.score >= self.rounds_to_win
+        if p1_reached and p2_reached and self.player1.score == self.player2.score:
+            # Empate por doble baja decisiva: se juega ronda de desempate
+            return False
+        if p1_reached and self.player1.score > self.player2.score:
+            self.match_over = True
+            self.winner = "Jugador 1"
+            return True
+        if p2_reached and self.player2.score > self.player1.score:
+            self.match_over = True
+            self.winner = "Bot" if self.mode == "bot" else "Jugador 2"
+            return True
+        return False
+
     def draw(self, screen, font=None):
-        self.game_surface.blit(self.map_surface, (0, 0))
+        if self.use_camera:
+            self._update_camera()
+            cam_rect = pygame.Rect(
+                int(self.camera_x),
+                int(self.camera_y),
+                self.viewport_rect.width,
+                self.viewport_rect.height,
+            )
+            self.game_surface.blit(self.map_surface, cam_rect.topleft, area=cam_rect)
+        else:
+            self.game_surface.blit(self.map_surface, (0, 0))
+            cam_rect = None
+
         self.drops.draw(self.game_surface)
         self.flags.draw(self.game_surface)
         self.players.draw(self.game_surface)
@@ -1345,7 +1643,8 @@ class GameSession:
         self.explosions.draw(self.game_surface)
 
         for player in self.players:
-            player.draw_hearts(self.game_surface)
+            if self.mode == "hordas" and player in self.enemies:
+                player.draw_hearts(self.game_surface)
             player.draw_shield(self.game_surface)
             player.draw_comment(self.game_surface)
         if self.player2 is not None and not self.player2.alive():
@@ -1355,7 +1654,58 @@ class GameSession:
             screen.blit(self.bg_surface, (0, 0))
         else:
             screen.fill((30, 30, 30))
-        screen.blit(self.game_surface, self.game_rect)
+
+        if self.use_camera:
+            screen.blit(self.game_surface, self.viewport_rect.topleft, area=cam_rect)
+            self._draw_minimap(screen, cam_rect)
+        else:
+            screen.blit(self.game_surface, self.game_rect)
+
+    def _draw_minimap(self, screen, cam_rect):
+        if self.minimap_base is None:
+            return
+        mm_w, mm_h = self.minimap_size
+        margin = 20
+        mm_x = st.WINDOW_WIDTH - mm_w - margin
+        mm_y = st.WINDOW_HEIGHT - mm_h - margin
+        mm_rect = pygame.Rect(mm_x, mm_y, mm_w, mm_h)
+
+        map_w, map_h = self.map_surface.get_size()
+        sx = mm_w / max(1, map_w)
+        sy = mm_h / max(1, map_h)
+
+        panel = pygame.Surface((mm_w + 8, mm_h + 8), pygame.SRCALPHA)
+        panel.fill((12, 16, 24, 210))
+        screen.blit(panel, (mm_x - 4, mm_y - 4))
+        mm_img = self.minimap_base.copy()
+        mm_img.set_alpha(220)
+        screen.blit(mm_img, mm_rect.topleft)
+
+        view_box = pygame.Rect(
+            mm_x + int(cam_rect.x * sx),
+            mm_y + int(cam_rect.y * sy),
+            max(4, int(cam_rect.width * sx)),
+            max(4, int(cam_rect.height * sy)),
+        )
+        pygame.draw.rect(screen, (220, 235, 255), view_box, 1)
+
+        for drop in self.drops:
+            dx = mm_x + int(drop.rect.centerx * sx)
+            dy = mm_y + int(drop.rect.centery * sy)
+            pygame.draw.circle(screen, (255, 225, 90), (dx, dy), 2)
+
+        for enemy in self.enemies:
+            ex = mm_x + int(enemy.hitbox.centerx * sx)
+            ey = mm_y + int(enemy.hitbox.centery * sy)
+            pygame.draw.circle(screen, (255, 70, 70), (ex, ey), 4)
+
+        if self.player1 is not None and self.player1.alive():
+            px = mm_x + int(self.player1.hitbox.centerx * sx)
+            py = mm_y + int(self.player1.hitbox.centery * sy)
+            pygame.draw.circle(screen, (255, 255, 255), (px, py), 5)
+            pygame.draw.circle(screen, (80, 235, 255), (px, py), 4)
+
+        pygame.draw.rect(screen, (180, 200, 230), mm_rect, 2)
 
     @staticmethod
     def _serialize_player(player_id, player):
@@ -1386,7 +1736,6 @@ class GameSession:
         }
 
     def get_network_state(self, sfx_events=None):
-        """Exporta el snapshot completo de la partida en un dict serializable a JSON."""
         players_data = []
         for pid, player in (("p1", self.player1), ("p2", self.player2)):
             serialized = self._serialize_player(pid, player)
@@ -1431,6 +1780,7 @@ class GameSession:
 
         return {
             "tipo": "state",
+            "match_seq": self.match_seq,
             "map_name": self.map_name,
             "paused": self.paused,
             "match_over": self.match_over,
@@ -1443,10 +1793,16 @@ class GameSession:
             "sfx": list(sfx_events) if sfx_events else [],
         }
 
-    def apply_network_state(self, state):
-        """Aplica en el Cliente el snapshot recibido del Host para renderizar con draw() y GameHUD."""
+    def apply_network_state(self, state, play_sfx_events=True):
         if not state:
             return
+
+        remote_seq = state.get("match_seq")
+        if remote_seq is not None:
+            if remote_seq < self.match_seq:
+                return
+            if remote_seq > self.match_seq:
+                self.match_seq = remote_seq
 
         remote_map = state.get("map_name")
         if remote_map and remote_map != self.map_name:
@@ -1511,7 +1867,6 @@ class GameSession:
                 if player.alive():
                     player.kill()
 
-        # Reconstrucción ligera de balas para renderizado en el Cliente
         self.bullets.empty()
         base_bullet_frames = _load_bullet_frames(34)
         for bdata in state.get("bullets", []):
@@ -1525,7 +1880,6 @@ class GameSession:
             )
             self.bullets.add(spr)
 
-        # Reconstrucción de orbes
         self.drops.empty()
         for ddata in state.get("drops", []):
             dtype = ddata.get("type")
@@ -1534,7 +1888,18 @@ class GameSession:
                     DropOrb((int(ddata.get("x", 0)), int(ddata.get("y", 0))), drop_type=dtype)
                 )
 
-        # Reconstrucción de explosiones
+        flags_by_team = {getattr(f, "team", ""): f for f in self.flags}
+        for fdata in state.get("flags", []):
+            team = fdata.get("team", "")
+            pos = (int(fdata.get("x", 0)), int(fdata.get("y", 0)))
+            flag = flags_by_team.get(team)
+            if flag is None:
+                flag = Flag(team, pos)
+                self.flags.add(flag)
+                flags_by_team[team] = flag
+            flag.rect.center = pos
+            flag.is_home = bool(fdata.get("is_home", True))
+
         self.explosions.empty()
         for edata in state.get("explosions", []):
             esize = int(edata.get("size", 54))
@@ -1548,12 +1913,11 @@ class GameSession:
                 )
                 self.explosions.add(spr)
 
-        # Reproducir SFX sincronizados desde el Host
-        for sfx_key in state.get("sfx", []):
-            play_sfx(sfx_key)
+        if play_sfx_events:
+            for sfx_key in state.get("sfx", []):
+                play_sfx(sfx_key)
 
     def capture_local_input(self, mouse_pos=None, controls=None):
-        """Captura teclado y mouse local en el formato remote_data para enviar por LAN."""
         controls = controls or st.DEFAULT_P1_CONTROLS
         keys = pygame.key.get_pressed()
         mouse = pygame.mouse.get_pressed()
@@ -1586,16 +1950,30 @@ class GameSession:
 
 
 class Pathfinder:
+    _grid_cache = {}
+
+    @classmethod
+    def _get_grid(cls, walls):
+        key = (id(walls), len(walls))
+        cached = cls._grid_cache.get(key)
+        if cached is not None:
+            return cached
+        tile_size = walls[0].width
+        blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
+        cols = max(w.right for w in walls) // tile_size
+        rows = max(w.bottom for w in walls) // tile_size
+        data = (tile_size, cols, rows, blocked)
+        if len(cls._grid_cache) > 8:
+            cls._grid_cache.clear()
+        cls._grid_cache[key] = data
+        return data
 
     @staticmethod
     def find_path(start_pos, goal_pos, walls):
         if not walls:
             return [goal_pos]
 
-        tile_size = walls[0].width
-        blocked = {(w.x // tile_size, w.y // tile_size) for w in walls}
-        cols = max(w.right for w in walls) // tile_size
-        rows = max(w.bottom for w in walls) // tile_size
+        tile_size, cols, rows, blocked = Pathfinder._get_grid(walls)
 
         start = (int(start_pos[0]) // tile_size, int(start_pos[1]) // tile_size)
         goal = (int(goal_pos[0]) // tile_size, int(goal_pos[1]) // tile_size)

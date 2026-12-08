@@ -42,7 +42,7 @@ class mapping:
                             spawn_j1_rect.append(rect)
                         elif tile_id == 21:  # spawn j2
                             spawn_j2_rect.append(rect)
-                        elif tile_id != 15:  # pared
+                        elif tile_id not in (15, 40, 65):  # pared (pisos: 15 clásico, 40 desierto, 65 fábrica)
                             pared.append(rect)
         spawn_j1 = spawn_j1_rect[0].unionall(spawn_j1_rect[1:]).center
         spawn_j2 = spawn_j2_rect[0].unionall(spawn_j2_rect[1:]).center

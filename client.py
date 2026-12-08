@@ -32,18 +32,22 @@ class LANClient:
         self._match_config = None
         self._latest_state = None
         self._control_events = []
+        self._sfx_events = []
+        self._connect_gen = 0
 
     def connect(self, ip, port=PORT, timeout=5.0):
-        """Conecta al Host de forma síncrona con timeout corto. Devuelve (ok, error_msg)."""
         self.close()
+        with self._lock:
+            self._connect_gen += 1
+            gen = self._connect_gen
         ip = (ip or "127.0.0.1").strip()
         self.last_ip = ip
         self.last_port = port
         self.connecting = True
         self.error_msg = ""
-        return self._connect_impl(ip, port, timeout)
+        return self._connect_impl(ip, port, timeout, gen)
 
-    def _connect_impl(self, ip, port, timeout):
+    def _connect_impl(self, ip, port, timeout, gen=None):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(timeout)
 
@@ -53,21 +57,33 @@ class LANClient:
             sock.settimeout(1.0)
         except ConnectionRefusedError:
             sock.close()
-            self.connecting = False
-            self.error_msg = "No se encontró partida en esa IP/puerto."
+            with self._lock:
+                if gen is None or gen == self._connect_gen:
+                    self.connecting = False
+                    self.error_msg = "No se encontró partida en esa IP/puerto."
             return False, self.error_msg
         except (socket.timeout, TimeoutError):
             sock.close()
-            self.connecting = False
-            self.error_msg = "Tiempo de espera agotado. Revisa la IP o la red LAN."
+            with self._lock:
+                if gen is None or gen == self._connect_gen:
+                    self.connecting = False
+                    self.error_msg = "Tiempo de espera agotado. Revisa la IP o la red LAN."
             return False, self.error_msg
         except OSError as exc:
             sock.close()
-            self.connecting = False
-            self.error_msg = f"No se pudo conectar a {ip}:{port} ({exc})."
+            with self._lock:
+                if gen is None or gen == self._connect_gen:
+                    self.connecting = False
+                    self.error_msg = f"No se pudo conectar a {ip}:{port} ({exc})."
             return False, self.error_msg
 
         with self._lock:
+            if gen is not None and gen != self._connect_gen:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+                return False, "Conexión cancelada."
             self._sock = sock
             self._running = True
             self.connected = True
@@ -86,6 +102,9 @@ class LANClient:
         if self.connecting:
             return
         self.close()
+        with self._lock:
+            self._connect_gen += 1
+            gen = self._connect_gen
         ip = (ip or "127.0.0.1").strip()
         self.last_ip = ip
         self.last_port = port
@@ -93,7 +112,7 @@ class LANClient:
         self.error_msg = ""
 
         t = threading.Thread(
-            target=self._connect_impl, args=(ip, port, timeout), daemon=True
+            target=self._connect_impl, args=(ip, port, timeout, gen), daemon=True
         )
         t.start()
 
@@ -153,6 +172,9 @@ class LANClient:
                     elif tipo == "state":
                         with self._lock:
                             self._latest_state = mensaje
+                            sfx_list = mensaje.get("sfx")
+                            if sfx_list:
+                                self._sfx_events.extend(sfx_list)
                     elif tipo == "desconexion":
                         self._mark_disconnected(
                             "El Jugador 1 abandonó la partida."
@@ -230,6 +252,17 @@ class LANClient:
                 return None
             return self._latest_state
 
+    def clear_latest_state(self):
+        with self._lock:
+            self._latest_state = None
+            self._sfx_events.clear()
+
+    def pop_sfx_events(self):
+        with self._lock:
+            events = list(self._sfx_events)
+            self._sfx_events.clear()
+        return events
+
     def pop_control_events(self):
         with self._lock:
             events = list(self._control_events)
@@ -259,10 +292,12 @@ class LANClient:
         self._running = False
         self.connecting = False
         with self._lock:
+            self._connect_gen += 1
             self.connected = False
             self._match_config = None
             self._latest_state = None
             self._control_events.clear()
+            self._sfx_events.clear()
 
         self._close_socket()
 

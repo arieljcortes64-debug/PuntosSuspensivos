@@ -106,8 +106,8 @@ DROP_TYPES = {
 }
 
 FLAG_SPRITES = {
-    "P1": "Source/Sprites/Objects/flag_p1.png",
-    "P2": "Source/Sprites/Objects/flag_p2.png",
+    "P1": "Source/Sprites/Objects/BlueFlag.png",
+    "P2": "Source/Sprites/Objects/RedFlag.png",
 }
 
 MUSIC = {

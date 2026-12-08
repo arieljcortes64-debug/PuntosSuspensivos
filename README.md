@@ -16,17 +16,14 @@ Requiere Python 3. Desde la carpeta del repositorio, instala las dependencias y 
 
 ```bash
 pip install -r requirements.txt
-python main.py
-```
-python juego.py          (menú)
-python game_logic.py     (validación de la jugada y fin de la partida)
+python juego.py
 ```
 
 ## Estructura del repositorio
 
 | Archivo / Carpeta | Qué hace | Estado |
 |---|---|---|
-| `main.py` | Punto de entrada, máquina de estados (menús, partida y pantalla de victoria) y gestión de música | Terminado |
+| `juego.py` | Punto de entrada, máquina de estados (menús, partida, LAN y pantalla de victoria/derrota) y gestión de música | Terminado |
 | `gui.py` | Componentes de interfaz (`UiButton`, `UiSelector`), `MainMenu`, `ModeSelect`, `ControlsScreen`, `SettingsScreen` y `VictoryScreen` | Terminado |
 | `game_logic.py` | Lógica completa de combate (`Movement`, `Bullet`, `DropOrb`, `Player`, `GameSession`, `Pathfinder` A* para bots) | Terminado |
 | `config.py` | Configuración centralizada: resolución, controles, dificultades, skins, mapas, sprites GUI y pistas de audio | Terminado |
