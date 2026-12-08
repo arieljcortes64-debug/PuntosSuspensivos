@@ -873,9 +873,9 @@ class Player(pygame.sprite.Sprite):
         game_offset=(0, 0),
         remote_data=None,
         explosions_group=None,
+        mouse_pos=None,
         drops_group=None,
         objective_pos=None,
-        mouse_pos=None,
     ):
         if self.control_mode == "bot":
             if target is not None:
@@ -1270,7 +1270,6 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
-                    mouse_pos=mouse_pos,
                 )
             elif (
                 pygame.time.get_ticks() - self.player1.death_time
