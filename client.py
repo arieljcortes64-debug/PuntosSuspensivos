@@ -1,9 +1,9 @@
-import socket
 import json
+import socket
 import threading
+import time
 
 PORT = 5555
-conectado = True
 
 
 def enviar_mensaje(sock, datos):
@@ -11,87 +11,275 @@ def enviar_mensaje(sock, datos):
     sock.sendall(mensaje)
 
 
-def escuchar_servidor(cliente):
-    global conectado
-    buffer = ""
+class LANClient:
+    """Cliente TCP no bloqueante para partidas LAN (Jugador 2)."""
 
-    try:
-        while conectado:
-            chunk = cliente.recv(1024)
-            if not chunk:
-                print("\n[CLIENTE] El servidor (Jugador 1) cerró la conexión.")
-                conectado = False
-                break
-            buffer += chunk.decode("utf-8")
+    def __init__(self, disconnect_timeout=3.0):
+        self.disconnect_timeout = disconnect_timeout
 
-            while "\n" in buffer:
-                linea, buffer = buffer.split("\n", 1)
-                if not linea.strip():
+        self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._sock = None
+        self._running = False
+
+        self.connected = False
+        self.connecting = False
+        self.error_msg = ""
+        self.last_ip = "127.0.0.1"
+        self.last_port = PORT
+        self.last_packet_time = 0.0
+
+        self._match_config = None
+        self._latest_state = None
+        self._control_events = []
+
+    def connect(self, ip, port=PORT, timeout=5.0):
+        """Conecta al Host de forma síncrona con timeout corto. Devuelve (ok, error_msg)."""
+        self.close()
+        ip = (ip or "127.0.0.1").strip()
+        self.last_ip = ip
+        self.last_port = port
+        self.connecting = True
+        self.error_msg = ""
+        return self._connect_impl(ip, port, timeout)
+
+    def _connect_impl(self, ip, port, timeout):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+
+        try:
+            sock.connect((ip, port))
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.settimeout(1.0)
+        except ConnectionRefusedError:
+            sock.close()
+            self.connecting = False
+            self.error_msg = "No se encontró partida en esa IP/puerto."
+            return False, self.error_msg
+        except (socket.timeout, TimeoutError):
+            sock.close()
+            self.connecting = False
+            self.error_msg = "Tiempo de espera agotado. Revisa la IP o la red LAN."
+            return False, self.error_msg
+        except OSError as exc:
+            sock.close()
+            self.connecting = False
+            self.error_msg = f"No se pudo conectar a {ip}:{port} ({exc})."
+            return False, self.error_msg
+
+        with self._lock:
+            self._sock = sock
+            self._running = True
+            self.connected = True
+            self.connecting = False
+            self.error_msg = ""
+            self.last_packet_time = time.monotonic()
+
+        recv_thread = threading.Thread(
+            target=self._recv_loop, args=(sock,), daemon=True
+        )
+        recv_thread.start()
+        return True, ""
+
+    def connect_async(self, ip, port=PORT, timeout=5.0):
+        """Inicia la conexión en un hilo en segundo plano para no congelar Pygame."""
+        if self.connecting:
+            return
+        self.close()
+        ip = (ip or "127.0.0.1").strip()
+        self.last_ip = ip
+        self.last_port = port
+        self.connecting = True
+        self.error_msg = ""
+
+        t = threading.Thread(
+            target=self._connect_impl, args=(ip, port, timeout), daemon=True
+        )
+        t.start()
+
+    def _recv_loop(self, sock):
+        buffer = ""
+        try:
+            while self._running and self.connected:
+                try:
+                    chunk = sock.recv(8192)
+                except socket.timeout:
+                    if (
+                        self.disconnect_timeout > 0
+                        and (time.monotonic() - self.last_packet_time)
+                        > self.disconnect_timeout
+                    ):
+                        self._mark_disconnected(
+                            "Tiempo de espera agotado. Revisa el cable Ethernet o la red LAN."
+                        )
+                        break
                     continue
-                mensaje = json.loads(linea)
-                tipo = mensaje.get("tipo")
-
-                if tipo == "estado_inicial":
-                    print(
-                        f"\n[CLIENTE] Conectado como Jugador {mensaje['jugador_asignado']}"
+                except (ConnectionResetError, BrokenPipeError, OSError):
+                    self._mark_disconnected(
+                        "Se perdió la conexión con el servidor."
                     )
-                    print(f"[CLIENTE] Estado inicial recibido: {mensaje['jugadores']}")
-                elif tipo == "desconexion":
-                    print("\n[CLIENTE] El Jugador 1 abandonó la partida.")
-                    conectado = False
                     break
-                else:
-                    print(f"\n[SERVIDOR -> JUGADOR 2]: {mensaje}")
 
-    except (ConnectionResetError, OSError):
-        if conectado:
-            print("\n[CLIENTE] Se perdió la conexión con el servidor.")
-        conectado = False
+                if not chunk:
+                    self._mark_disconnected(
+                        "El servidor (Jugador 1) cerró la conexión."
+                    )
+                    break
 
+                self.last_packet_time = time.monotonic()
 
-def iniciar_cliente():
-    global conectado
-    ip_servidor = input("Ingresa la IP del servidor (Enter para 127.0.0.1): ").strip()
-    if not ip_servidor:
-        ip_servidor = "127.0.0.1"
+                try:
+                    buffer += chunk.decode("utf-8")
+                except UnicodeDecodeError:
+                    buffer = ""
+                    continue
 
-    cliente = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                while "\n" in buffer:
+                    linea, buffer = buffer.split("\n", 1)
+                    if not linea.strip():
+                        continue
+                    try:
+                        mensaje = json.loads(linea)
+                    except json.JSONDecodeError:
+                        continue
 
-    try:
-        print(f"[CLIENTE - JUGADOR 2] Conectando a {ip_servidor}:{PORT}...")
-        cliente.connect((ip_servidor, PORT))
-        print("[CLIENTE] ¡Conexión establecida con el Jugador 1!")
+                    if not isinstance(mensaje, dict):
+                        continue
 
-        hilo_receptor = threading.Thread(
-            target=escuchar_servidor, args=(cliente,), daemon=True
-        )
-        hilo_receptor.start()
+                    tipo = mensaje.get("tipo")
+                    if tipo == "match_config":
+                        with self._lock:
+                            self._match_config = mensaje
+                    elif tipo == "state":
+                        with self._lock:
+                            self._latest_state = mensaje
+                    elif tipo == "desconexion":
+                        self._mark_disconnected(
+                            "El Jugador 1 abandonó la partida."
+                        )
+                        return
+                    elif tipo in ("pause", "retry"):
+                        with self._lock:
+                            self._control_events.append(mensaje)
+                    elif tipo == "ping":
+                        pass
+        finally:
+            self._close_socket(expected=sock)
 
-        print(
-            "[CLIENTE] Escribe una acción de prueba (ej: W, A, S, D, DISPARO) o 'salir':"
-        )
-        while conectado:
-            accion = input("Jugador 2 > ").strip()
-            if not conectado:
-                break
-            if accion.lower() == "salir":
-                conectado = False
-                break
+    def _mark_disconnected(self, msg):
+        with self._lock:
+            was_connected = self.connected
+            self.connected = False
+            self.connecting = False
+            if was_connected or not self.error_msg:
+                self.error_msg = msg
+        self._close_socket()
 
-            paquete = {"tipo": "input", "jugador": 2, "accion": accion}
-            enviar_mensaje(cliente, paquete)
-    except ConnectionRefusedError:
-        print(
-            f"[CLIENTE] No se pudo conectar a {ip_servidor}:{PORT}. ¿Está iniciado server.py?"
-        )
+    def _close_socket(self, expected=None):
+        with self._lock:
+            sock = self._sock
+            if expected is not None and sock is not expected:
+                return
+            self._sock = None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
 
-    except (BrokenPipeError, ConnectionResetError, KeyboardInterrupt):
-        print("\n[CLIENTE] Cerrando cliente...")
-    finally:
-        conectado = False
-        cliente.close()
-        print("[CLIENTE] Socket cerrado correctamente.")
+    def _send_packet(self, payload):
+        with self._lock:
+            sock = self._sock
+            is_conn = self.connected
+        if not is_conn or sock is None:
+            return False
+
+        try:
+            with self._send_lock:
+                enviar_mensaje(sock, payload)
+            return True
+        except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
+            self._mark_disconnected("Se perdió la conexión con el servidor.")
+            return False
+
+    def send_input(self, dx, dy, aim, shoot, dash, special):
+        payload = {
+            "tipo": "input",
+            "dx": dx,
+            "dy": dy,
+            "aim": aim,
+            "shoot": bool(shoot),
+            "dash": bool(dash),
+            "special": bool(special),
+        }
+        return self._send_packet(payload)
+
+    def send_control(self, tipo, **extra):
+        payload = {"tipo": tipo, **extra}
+        return self._send_packet(payload)
+
+    def get_match_config(self):
+        with self._lock:
+            if self._match_config is None:
+                return None
+            return dict(self._match_config)
+
+    def get_latest_state(self):
+        with self._lock:
+            if self._latest_state is None:
+                return None
+            return self._latest_state
+
+    def pop_control_events(self):
+        with self._lock:
+            events = list(self._control_events)
+            self._control_events.clear()
+        return events
+
+    def check_timeout(self):
+        """Comprueba si pasó demasiado tiempo sin recibir paquetes del servidor."""
+        if (
+            self.connected
+            and self.disconnect_timeout > 0
+            and (time.monotonic() - self.last_packet_time) > self.disconnect_timeout
+        ):
+            self._mark_disconnected(
+                "Conexión perdida. Reconecta el cable Ethernet o verifica tu red LAN."
+            )
+            return False
+        return self.connected
+
+    def close(self):
+        if self.connected:
+            try:
+                self.send_control("desconexion", jugador=2)
+            except Exception:
+                pass
+
+        self._running = False
+        self.connecting = False
+        with self._lock:
+            self.connected = False
+            self._match_config = None
+            self._latest_state = None
+            self._control_events.clear()
+
+        self._close_socket()
 
 
 if __name__ == "__main__":
-    iniciar_cliente()
+    ip_srv = input("Ingresa la IP del servidor (Enter para 127.0.0.1): ").strip()
+    cli = LANClient()
+    ok, err = cli.connect(ip_srv or "127.0.0.1")
+    if not ok:
+        print(f"[CLIENTE] {err}")
+    else:
+        print("[CLIENTE] Conectado. Ctrl+C para salir.")
+        try:
+            while cli.connected:
+                cli.send_control("ping")
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print("\n[CLIENTE] Cerrando cliente...")
+        finally:
+            cli.close()

@@ -834,7 +834,7 @@ class PvPMenu(_BaseMatchMenu):
             )
             text_shadow(
                 surface,
-                "Juega en red local (Puerto 5000)",
+                "Juega en red local (Puerto 5555)",
                 self.info_font,
                 (205, 218, 235),
                 (info_box.centerx + 30, info_box.centery + 22),
@@ -1263,9 +1263,10 @@ class LanLobbyScreen:
 
         cx = st.WINDOW_WIDTH // 2
         self.local_ip = detect_local_ip()
-        self.status_text = "Listo para conectar (Port: 5000)"
+        self.status_text = "Listo para conectar (Puerto: 5555)"
         self.status_color = (180, 210, 255)
         self.ip_active = False
+        self.is_waiting = False
 
         self.role_select = UiSelector(
             label="Rol en la Red LAN",
@@ -1298,11 +1299,21 @@ class LanLobbyScreen:
         self.status_text = text
         self.status_color = color
 
+    def set_waiting(self, waiting, text=None, color=(255, 225, 110)):
+        self.is_waiting = bool(waiting)
+        if text is not None:
+            self.set_status(text, color)
+        elif not self.is_waiting:
+            self.set_status("Listo para conectar (Puerto: 5555)", (180, 210, 255))
+
     def update(self, mouse_pos):
         self.role_select.update(mouse_pos)
-        self.connect_btn.text = (
-            "Crear Sala" if self.role_select.value == "host" else "Conectar"
-        )
+        if self.is_waiting:
+            self.connect_btn.text = "Cancelar"
+        else:
+            self.connect_btn.text = (
+                "Crear Sala" if self.role_select.value == "host" else "Conectar"
+            )
         self.connect_btn.update(mouse_pos)
         self.back_btn.update(mouse_pos)
 
@@ -1310,18 +1321,18 @@ class LanLobbyScreen:
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             play_sfx("ui_back")
             return self.config.return_menu
-        if self.role_select.handle_event(event):
+        if not self.is_waiting and self.role_select.handle_event(event):
             self.config.lan_role = self.role_select.value
             self.ip_active = False
-            self.set_status("Listo para conectar (Port: 5000)")
+            self.set_status("Listo para conectar (Puerto: 5555)")
 
-        if self.role_select.value == "client":
+        if not self.is_waiting and self.role_select.value == "client":
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self.ip_active = self.ip_box.collidepoint(event.pos)
             elif event.type == pygame.KEYDOWN and self.ip_active:
                 if event.key == pygame.K_BACKSPACE:
                     self.config.lan_ip = self.config.lan_ip[:-1]
-                if event.key == pygame.K_RETURN:
+                elif event.key == pygame.K_RETURN:
                     return "lan_connect"
                 elif event.unicode in "0123456789." and len(self.config.lan_ip) < 15:
                     self.config.lan_ip += event.unicode
@@ -1329,6 +1340,8 @@ class LanLobbyScreen:
         if self.back_btn.is_clicked(event):
             return self.config.return_menu
         if self.connect_btn.is_clicked(event):
+            if self.is_waiting:
+                return "lan_cancel"
             self.config.lan_role = self.role_select.value
             return self.connect_btn.action
         return None
@@ -1423,6 +1436,101 @@ class PauseOverlay:
         surface.blit(self.pausa_img, self.pausa_rect)
         for btn in self.buttons:
             btn.draw(surface)
+
+
+class ConnectionErrorOverlay:
+    """Overlay modal mostrado al perder la conexión LAN sin cerrar la partida."""
+
+    def __init__(self):
+        cx = st.WINDOW_WIDTH // 2
+        cy = st.WINDOW_HEIGHT // 2
+        self.overlay = pygame.Surface(
+            (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA
+        )
+        self.overlay.fill((10, 14, 22, 185))
+
+        self.card_rect = pygame.Rect(0, 0, 1180, 560)
+        self.card_rect.center = (cx, cy)
+
+        self.title_font = get_font(48)
+        self.msg_font = get_font(26)
+        self.hint_font = get_font(22)
+        self.status_font = get_font(24)
+
+        self.error_msg = "Se perdió la conexión con el otro jugador."
+        self.status_text = ""
+        self.status_color = (255, 225, 110)
+
+        self.reconnect_btn = UiButton(
+            "Reintentar",
+            center=(cx - 240, cy + 165),
+            size=(400, 96),
+            style="b_gold",
+            font_size=28,
+            action="reconnect",
+        )
+        self.menu_btn = UiButton(
+            "Volver al Menú",
+            center=(cx + 240, cy + 165),
+            size=(400, 96),
+            style="b_red",
+            font_size=26,
+            action="main_menu",
+        )
+
+    def set_error(self, error_msg, status_text="", status_color=(255, 225, 110)):
+        self.error_msg = error_msg or "Se perdió la conexión con el otro jugador."
+        self.status_text = status_text
+        self.status_color = status_color
+
+    def update(self, mouse_pos):
+        self.reconnect_btn.update(mouse_pos)
+        self.menu_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
+            return "main_menu"
+        if self.reconnect_btn.is_clicked(event):
+            return self.reconnect_btn.action
+        if self.menu_btn.is_clicked(event):
+            return self.menu_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        cy = st.WINDOW_HEIGHT // 2
+        surface.blit(self.overlay, (0, 0))
+
+        pygame.draw.rect(surface, (20, 26, 40), self.card_rect, border_radius=16)
+        pygame.draw.rect(
+            surface, (235, 95, 95), self.card_rect, width=3, border_radius=16
+        )
+
+        text_shadow(
+            surface, "ERROR DE CONEXIÓN", self.title_font, (255, 110, 110), (cx, cy - 175)
+        )
+        text_shadow(
+            surface, self.error_msg, self.msg_font, (245, 248, 255), (cx, cy - 75)
+        )
+        text_shadow(
+            surface,
+            "Por favor, verifica o reconecta el cable Ethernet / red LAN.",
+            self.hint_font,
+            (185, 205, 230),
+            (cx, cy - 15),
+        )
+        if self.status_text:
+            text_shadow(
+                surface,
+                self.status_text,
+                self.status_font,
+                self.status_color,
+                (cx, cy + 55),
+            )
+
+        self.reconnect_btn.draw(surface)
+        self.menu_btn.draw(surface)
 
 
 class ResultScreen:
