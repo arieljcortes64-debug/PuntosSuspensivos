@@ -1,3 +1,4 @@
+import inspect
 import sys
 import pygame
 import config as st
@@ -34,21 +35,23 @@ def play_music(track_key, volume):
 
 
 def start_or_reload_match(session, menu_config):
-    if session is None:
-        return GameSession(
-            map_name=menu_config.map_name,
-            mode=menu_config.mode,
-            bot_difficulty=menu_config.bot_difficulty,
-            p1_skin=menu_config.p1_skin,
-            p2_skin=menu_config.p2_skin,
+    is_custom = menu_config.bot_difficulty == "custom"
+    kwargs = {
+        "map_name": menu_config.map_name,
+        "mode": menu_config.mode,
+        "bot_difficulty": "medio" if is_custom else menu_config.bot_difficulty,
+        "p1_skin": menu_config.p1_skin,
+        "p2_skin": menu_config.p2_skin,
+    }
+    supported = inspect.signature(GameSession.load_match).parameters
+    if "custom_bot_config" in supported:
+        kwargs["custom_bot_config"] = (
+            dict(menu_config.custom_bot_config) if is_custom else None
         )
-    session.load_match(
-        map_name=menu_config.map_name,
-        mode=menu_config.mode,
-        bot_difficulty=menu_config.bot_difficulty,
-        p1_skin=menu_config.p1_skin,
-        p2_skin=menu_config.p2_skin,
-    )
+
+    if session is None:
+        return GameSession(**kwargs)
+    session.load_match(**kwargs)
     return session
 
 
@@ -56,7 +59,10 @@ menu_config = MenuConfig()
 sfx_volume(menu_config.sfx_volume)
 screens = {
     "main_menu": MainMenu(),
-    "mode_select": ModeSelect(menu_config),
+    "play_type": PlayTypeScreen(),
+    "pvp_menu": PvPMenu(menu_config),
+    "pvbot_menu": PvBotMenu(menu_config),
+    "custom_bot": CustomBotScreen(menu_config),
     "skin_select": SkinSelector(menu_config),
     "lan_lobby": LanLobbyScreen(menu_config),
     "controls": ControlsScreen(),
@@ -73,11 +79,22 @@ pause_menu = PauseOverlay()
 result_screen = ResultScreen()
 
 while True:
-    mouse_pos = pygame.mouse.get_pos()
+    mouse_pos = window_to_logical(pygame.mouse.get_pos())
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             pygame.quit()
             sys.exit()
+        if event.type == pygame.VIDEORESIZE:
+            handle_window_resize()
+            continue
+        if event.type in (
+            pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP,
+            pygame.MOUSEMOTION,
+        ):
+            event = pygame.event.Event(
+                event.type, {**event.dict, "pos": window_to_logical(event.pos)}
+            )
         if current_state == "playing":
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 play_sfx("ui_pause")
@@ -124,7 +141,7 @@ while True:
 
     # Actualizar y dibujar según el estado actual
     if current_state == "playing":
-        session.update()
+        session.update(mouse_pos=mouse_pos)
         session.draw(screen, game_font)
         hud.draw(screen, session)
 
@@ -165,5 +182,5 @@ while True:
         active_screen = screens[current_state]
         active_screen.update(mouse_pos)
         active_screen.draw(screen)
-    pygame.display.update()
+    present(screen)
     clock.tick(st.FPS)

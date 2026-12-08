@@ -548,20 +548,39 @@ class Player(pygame.sprite.Sprite):
         players_group.add(self)
 
     def draw_hearts(self, surface, pos=None):
-        size = 14
-        spacing = 6
-        total_width = self.max_hearts * size + (self.max_hearts - 1) * spacing
+        bar_w = 56
+        bar_h = 9
 
         if pos is None:
-            start_x = self.hitbox.centerx - total_width // 2
-            start_y = self.hitbox.top - 22
+            start_x = self.hitbox.centerx - bar_w // 2
+            start_y = self.hitbox.top - 18
         else:
             start_x, start_y = pos
 
-        for i in range(self.max_hearts):
-            x = start_x + i * (size + spacing)
-            color = (230, 50, 70) if i < self.hearts else (60, 60, 60)
-            pygame.draw.rect(surface, color, (x, start_y, size, size), border_radius=4)
+        bg_rect = pygame.Rect(start_x, start_y, bar_w, bar_h)
+        pygame.draw.rect(surface, (25, 30, 40), bg_rect, border_radius=4)
+
+        ratio = max(0.0, min(1.0, self.hearts / max(1, self.max_hearts)))
+        fill_w = int((bar_w - 2) * ratio)
+        if fill_w > 0:
+            fill_color = (60, 190, 255) if self.has_shield else (65, 215, 100)
+            fill_rect = pygame.Rect(start_x + 1, start_y + 1, fill_w, bar_h - 2)
+            pygame.draw.rect(surface, fill_color, fill_rect, border_radius=3)
+
+        # Divisiones sutiles por cada disparo que aguanta
+        if self.max_hearts > 1:
+            for i in range(1, self.max_hearts):
+                div_x = start_x + int(bar_w * i / self.max_hearts)
+                pygame.draw.line(
+                    surface,
+                    (18, 22, 30),
+                    (div_x, start_y + 1),
+                    (div_x, start_y + bar_h - 2),
+                    1,
+                )
+
+        border_color = (120, 225, 255) if self.has_shield else (200, 215, 230)
+        pygame.draw.rect(surface, border_color, bg_rect, width=1, border_radius=4)
 
     def draw_shield(self, surface):
         if self.has_shield:
@@ -685,6 +704,7 @@ class Player(pygame.sprite.Sprite):
         game_offset=(0, 0),
         remote_data=None,
         explosions_group=None,
+        mouse_pos=None,
     ):
         if self.control_mode == "bot":
             if target is not None:
@@ -708,10 +728,11 @@ class Player(pygame.sprite.Sprite):
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
             if shoot_mouse is not None:
-                mouse_pos = pygame.math.Vector2(
-                    pygame.mouse.get_pos()
-                ) - pygame.math.Vector2(game_offset)
-                self.aim_at(mouse_pos)
+                raw_mouse = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
+                aim_pos = pygame.math.Vector2(raw_mouse) - pygame.math.Vector2(
+                    game_offset
+                )
+                self.aim_at(aim_pos)
             else:
                 self._set_aim_direction(self.movement.last_move_dir)
 
@@ -966,7 +987,7 @@ class GameSession:
             if player is not None:
                 player.respawn(self.players)
 
-    def update(self, remote_data=None):
+    def update(self, remote_data=None, mouse_pos=None):
         if self.paused or self.match_over:
             return
         offset = self.game_rect.topleft
@@ -978,6 +999,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
                 self.player2.update(
                     self.bullets,
@@ -1015,6 +1037,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
                 for bot in list(self.enemies):
                     bot.update(
