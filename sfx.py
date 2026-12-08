@@ -5,6 +5,23 @@ import config as st
 SFX_CACHE = {}
 LAST_PLAYED = {}
 SFX_VOLUME = 0.75
+_SFX_CAPTURE_BUFFER = None
+
+
+def enable_sfx_capture(enabled=True):
+    """Activa o desactiva la captura de SFX disparados en el Host para sincronizarlos por LAN."""
+    global _SFX_CAPTURE_BUFFER
+    _SFX_CAPTURE_BUFFER = [] if enabled else None
+
+
+def pop_captured_sfx():
+    """Devuelve y limpia la lista de claves de SFX capturadas en el último frame."""
+    global _SFX_CAPTURE_BUFFER
+    if _SFX_CAPTURE_BUFFER is None:
+        return []
+    events = list(_SFX_CAPTURE_BUFFER)
+    _SFX_CAPTURE_BUFFER.clear()
+    return events
 
 
 def init_audio(num_channels=24):
@@ -34,6 +51,9 @@ def get_sound(key):
 
 
 def play_sfx(key, volume_mult=1.0):
+    if _SFX_CAPTURE_BUFFER is not None:
+        _SFX_CAPTURE_BUFFER.append(key)
+
     if SFX_VOLUME <= 0.0:
         return
     if not pygame.mixer.get_init():

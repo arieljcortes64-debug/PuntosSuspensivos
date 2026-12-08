@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import pygame
 import config as st
 import os
@@ -7,12 +7,50 @@ from sfx import play_sfx, sfx_volume
 _FONT_CACHE = {}
 
 
-def set_display(fullscreen=False):
+_WINDOW = None
+_VIEWPORT = pygame.Rect(0, 0, st.WINDOW_WIDTH, st.WINDOW_HEIGHT)
+
+
+def _update_viewport():
+    global _VIEWPORT
+    if _WINDOW is None:
+        return
+    win_w, win_h = _WINDOW.get_size()
+    scale = min(win_w / st.WINDOW_WIDTH, win_h / st.WINDOW_HEIGHT)
+    vp_w = max(1, int(st.WINDOW_WIDTH * scale))
+    vp_h = max(1, int(st.WINDOW_HEIGHT * scale))
+    _VIEWPORT = pygame.Rect((win_w - vp_w) // 2, (win_h - vp_h) // 2, vp_w, vp_h)
+
+
+def set_display(fullscreen=False, window_size=(1280, 720)):
+    global _WINDOW
     os.environ["SDL_VIDEO_CENTERED"] = "1"
-    flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
-    screen = pygame.display.set_mode((st.WINDOW_WIDTH, st.WINDOW_HEIGHT), flags)
+    if fullscreen:
+        _WINDOW = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    else:
+        _WINDOW = pygame.display.set_mode(window_size, pygame.RESIZABLE)
     pygame.display.set_caption(st.TITLE)
-    return screen
+    _update_viewport()
+    return pygame.Surface((st.WINDOW_WIDTH, st.WINDOW_HEIGHT))
+
+
+def handle_window_resize():
+    _update_viewport()
+
+
+def window_to_logical(pos):
+    lx = (pos[0] - _VIEWPORT.x) * st.WINDOW_WIDTH / max(1, _VIEWPORT.width)
+    ly = (pos[1] - _VIEWPORT.y) * st.WINDOW_HEIGHT / max(1, _VIEWPORT.height)
+    return (int(lx), int(ly))
+
+
+def present(canvas):
+    if _WINDOW is None:
+        return
+    _WINDOW.fill((0, 0, 0))
+    scaled = pygame.transform.smoothscale(canvas, _VIEWPORT.size)
+    _WINDOW.blit(scaled, _VIEWPORT.topleft)
+    pygame.display.flip()
 
 
 def get_font(size):
@@ -70,6 +108,15 @@ def get_select_bg():
     return _SELECT_BG_CACHE
 
 
+def detect_local_ip():
+    try:
+        from server import obtener_ip_lan
+
+        return obtener_ip_lan()
+    except Exception:
+        return "127.0.0.1"
+
+
 def rotated_pivot(surface, image, pivot_pos, angle, pivot_dy=0):
     offset = pygame.math.Vector2(0, -pivot_dy).rotate(-angle)
     rotated_img = pygame.transform.rotate(image, angle)
@@ -84,6 +131,15 @@ class MenuConfig:
     map_name: str = "factory"
     mode: str = "bot"
     bot_difficulty: str = "medio"
+    custom_bot_config: dict = field(
+        default_factory=lambda: {
+            "speed_mult": 0.75,
+            "shoot_cooldown": 650,
+            "aim_spread": 5,
+            "dodge_chance": 0.50,
+        }
+    )
+    return_menu: str = "pvbot_menu"
     music_volume: float = 0.5
     sfx_volume: float = 0.75
     fullscreen: bool = False
@@ -253,7 +309,7 @@ class MainMenu:
             center=(st.WINDOW_WIDTH // 2, st.WINDOW_HEIGHT // 2)
         )
         self.buttons = [
-            UiButton("Jugar", center=(cx, 490), style="b_gold", action="mode_select"),
+            UiButton("Jugar", center=(cx, 490), style="b_gold", action="play_type"),
             UiButton("Controles", center=(cx, 620), style="b_blue", action="controls"),
             UiButton("Ajustes", center=(cx, 750), style="b_blue", action="settings"),
             UiButton("Salir", center=(cx, 880), style="b_red", action="quit"),
@@ -407,83 +463,234 @@ class SettingsScreen:
         self.back_btn.draw(surface)
 
 
-class ModeSelect:
-    def __init__(self, menu_config):
-        self.config = menu_config
-        self.tittle_ftt = get_font(54)
-        self.info_tittle_ftt = get_font(28)
-        self.info_font = get_font(22)
+class UiStepper:
+    """Control numérico compacto (- / valor / +) para configuración Custom del Bot."""
 
+    def __init__(
+        self,
+        label,
+        value,
+        min_val,
+        max_val,
+        step,
+        center,
+        width=820,
+        formatter=None,
+    ):
+        self.label = label
+        self.value = value
+        self.min_val = min_val
+        self.max_val = max_val
+        self.step = step
+        self.center = center
+        self.width = width
+        self.formatter = formatter or (lambda v: str(v))
+
+        self.label_font = get_font(26)
+        self.value_font = get_font(26)
+
+        right_edge = center[0] + width // 2
+        self.minus_btn = UiButton(
+            "-",
+            center=(right_edge - 265, center[1]),
+            size=(68, 56),
+            style="b_blue",
+            font_size=30,
+            click_sound=None,
+        )
+        self.plus_btn = UiButton(
+            "+",
+            center=(right_edge - 35, center[1]),
+            size=(68, 56),
+            style="b_blue",
+            font_size=30,
+            click_sound=None,
+        )
+        self.value_rect = pygame.Rect(0, 0, 145, 54)
+        self.value_rect.center = (right_edge - 150, center[1])
+
+    def update(self, mouse_pos):
+        self.minus_btn.update(mouse_pos)
+        self.plus_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if self.minus_btn.is_clicked(event):
+            self.value = round(max(self.min_val, self.value - self.step), 4)
+            play_sfx("ui_switch")
+            return True
+        if self.plus_btn.is_clicked(event):
+            self.value = round(min(self.max_val, self.value + self.step), 4)
+            play_sfx("ui_switch")
+            return True
+        return False
+
+    def draw(self, surface):
+        left_x = self.center[0] - self.width // 2
+        panel = pygame.Rect(left_x - 20, self.center[1] - 42, self.width + 40, 84)
+        pygame.draw.rect(surface, (20, 28, 42), panel, border_radius=10)
+        pygame.draw.rect(surface, (75, 95, 130), panel, width=2, border_radius=10)
+
+        lbl_surf = self.label_font.render(self.label, False, (220, 232, 245))
+        lbl_rect = lbl_surf.get_rect(midleft=(left_x + 6, self.center[1]))
+        surface.blit(lbl_surf, lbl_rect)
+
+        pygame.draw.rect(surface, (14, 20, 32), self.value_rect, border_radius=8)
+        pygame.draw.rect(
+            surface, (110, 135, 175), self.value_rect, width=2, border_radius=8
+        )
+        text_shadow(
+            surface,
+            self.formatter(self.value),
+            self.value_font,
+            (255, 235, 130),
+            self.value_rect.center,
+            offset=(2, 2),
+        )
+        self.minus_btn.draw(surface)
+        self.plus_btn.draw(surface)
+
+
+class PlayTypeScreen:
+    """Pantalla intermedia para elegir entre Jugador vs Jugador (PvP) y Jugador vs Bot."""
+
+    def __init__(self):
+        self.title_font = get_font(54)
+        self.card_title_font = get_font(34)
+        self.sub_font = get_font(22)
+        cx = st.WINDOW_WIDTH // 2
+
+        self.pvp_card = pygame.Rect(0, 0, 560, 420)
+        self.pvp_card.center = (cx - 330, 510)
+
+        self.pvbot_card = pygame.Rect(0, 0, 560, 420)
+        self.pvbot_card.center = (cx + 330, 510)
+
+        self.pvp_btn = UiButton(
+            "Entrar a PvP",
+            center=(cx - 330, 620),
+            size=(380, 96),
+            style="b_blue",
+            font_size=28,
+            action="pvp_menu",
+        )
+        self.pvbot_btn = UiButton(
+            "Entrar a PvBot",
+            center=(cx + 330, 620),
+            size=(380, 96),
+            style="b_gold",
+            font_size=28,
+            action="pvbot_menu",
+        )
+        self.back_btn = UiButton(
+            "Volver",
+            center=(cx, 910),
+            size=(340, 95),
+            style="b_red",
+            action="main_menu",
+        )
+
+    def update(self, mouse_pos):
+        self.pvp_btn.update(mouse_pos)
+        self.pvbot_btn.update(mouse_pos)
+        self.back_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
+            return "main_menu"
+        if self.pvp_btn.is_clicked(event):
+            return self.pvp_btn.action
+        if self.pvbot_btn.is_clicked(event):
+            return self.pvbot_btn.action
+        if self.back_btn.is_clicked(event):
+            return self.back_btn.action
+        return None
+
+    def _draw_card(self, surface, rect, border_color, title, lines):
+        pygame.draw.rect(surface, (18, 25, 38), rect, border_radius=14)
+        pygame.draw.rect(surface, border_color, rect, width=3, border_radius=14)
+        text_shadow(
+            surface,
+            title,
+            self.card_title_font,
+            border_color,
+            (rect.centerx, rect.top + 80),
+        )
+        for i, line in enumerate(lines):
+            text_shadow(
+                surface,
+                line,
+                self.sub_font,
+                (220, 230, 242),
+                (rect.centerx, rect.top + 160 + i * 38),
+                offset=(2, 2),
+            )
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(get_select_bg(), (0, 0))
+        text_shadow(
+            surface, "ELIGE MODALIDAD", self.title_font, (255, 225, 110), (cx, 140)
+        )
+        self._draw_card(
+            surface,
+            self.pvp_card,
+            (110, 210, 255),
+            "JUGADOR VS JUGADOR",
+            [
+                "1v1 Local",
+                "Online LAN",
+                "Captura la Bandera",
+            ],
+        )
+        self._draw_card(
+            surface,
+            self.pvbot_card,
+            (255, 215, 95),
+            "JUGADOR VS BOT",
+            [
+                "Duelo vs IA",
+                "Hordas Infinitas",
+                "Captura la Bandera",
+            ],
+        )
+        self.pvp_btn.draw(surface)
+        self.pvbot_btn.draw(surface)
+        self.back_btn.draw(surface)
+
+
+class _BaseMatchMenu:
+    """Base compartida para PvPMenu y PvBotMenu (previews de mapa y botones inferiores)."""
+
+    NORMAL_MAP_OPTIONS = [
+        ("default", "Clásico"),
+        ("desert", "Desierto"),
+        ("factory", "Fábrica"),
+    ]
+    HORDAS_MAP_OPTIONS = [
+        ("hordas", "Arena Infinita"),
+    ]
+
+    def __init__(self, menu_config, screen_key):
+        self.config = menu_config
+        self.screen_key = screen_key
+        self.tittle_ftt = get_font(54)
+        self.info_font = get_font(22)
         self.left_x = 560
         self.right_x = 1380
-
-        self.mode_selector = UiSelector(
-            label="Modalidad",
-            options=[
-                ("bot", "Player Vs Bot"),
-                ("1v1_local", "1 Vs 1 - Local"),
-                ("hordas", "Hordas"),
-                ("1v1_lan", "1 Vs 1 - Online"),
-            ],
-            center=(self.left_x, 320),
-            width=620,
-        )
-
-        self.mode_selector.set_value(self.config.mode)
-
-        self.normal_map_options = [
-            ("default", "Clásico"),
-            ("desert", "Desierto"),
-            ("factory", "Fábrica"),
-        ]
-        self.hordas_map_options = [
-            ("hordas", "Arena Infinita"),
-        ]
-
-        self.mode_map = UiSelector(
-            label="Mapa",
-            options=(
-                self.hordas_map_options
-                if self.config.mode == "hordas"
-                else self.normal_map_options
-            ),
-            center=(self.left_x, 490),
-            width=620,
-        )
-        self._sync_map_options()
-
-        self.difficult = UiSelector(
-            label="Dificultad",
-            options=[
-                ("facil", "Fácil"),
-                ("medio", "Medio"),
-                ("dificil", "Díficil"),
-            ],
-            center=(self.left_x, 660),
-            width=620,
-        )
-        self.difficult.set_value(self.config.bot_difficulty)
 
         self.map_previews = {}
         for key, path in st.MAP_PREVIEWS.items():
             img = load_image(path)
             self.map_previews[key] = scale_to_width(img, 680)
 
-        self.lcontrol_img = scale_to_width(
-            load_image(st.GUISPRITES["lan_controls"]), 460
-        )
-
-        self.icon_lan = load_image(st.GUISPRITES["icon_Lan"], (64, 64))
-        self.local_ip = self.detect_localIP()
-
         self.back_btn = UiButton(
             "Volver",
             center=(580, 920),
             size=(320, 95),
             style="b_red",
-            action="main_menu",
+            action="play_type",
         )
-
         self.skins_btn = UiButton(
             "Skins",
             center=(960, 920),
@@ -491,7 +698,6 @@ class ModeSelect:
             style="b_blue",
             action="skin_select",
         )
-
         self.start_btn = UiButton(
             "Iniciar Juego",
             center=(1370, 920),
@@ -501,38 +707,75 @@ class ModeSelect:
             action="start_match",
         )
 
-    @staticmethod
-    def detect_localIP():
-        try:
-            from server import obtener_ip_lan
+    def _draw_map_preview(self, surface, mode_map):
+        preview = self.map_previews.get(mode_map.value)
+        if preview is None:
+            return
+        preview_rect = preview.get_rect(center=(self.right_x, 470))
+        border_rect = preview_rect.inflate(16, 16)
+        pygame.draw.rect(surface, (20, 24, 34), border_rect, border_radius=10)
+        pygame.draw.rect(
+            surface, (255, 215, 90), border_rect, width=3, border_radius=10
+        )
+        surface.blit(preview, preview_rect)
+        text_shadow(
+            surface,
+            f"Mapa: {mode_map.display_text}",
+            self.info_font,
+            (245, 245, 245),
+            (self.right_x, preview_rect.bottom + 42),
+        )
 
-            return obtener_ip_lan()
-        except Exception:
-            # Red reservada para loopback, si existe un error, esta apunta a la propia computadora
-            return "127.0.0.1"
 
-    def _sync_map_options(self):
-        if self.mode_selector.value == "hordas":
-            self.mode_map.options = self.hordas_map_options
-            self.mode_map.index = 0
-        else:
-            self.mode_map.options = self.normal_map_options
-            if any(opt[0] == self.config.map_name for opt in self.normal_map_options):
-                self.mode_map.set_value(self.config.map_name)
-            else:
-                self.mode_map.index = 0
+class PvPMenu(_BaseMatchMenu):
+    """Configuración de partidas Jugador vs Jugador (1v1 Local, 1v1 LAN y CTF 1v1)."""
+
+    def __init__(self, menu_config):
+        super().__init__(menu_config, "pvp_menu")
+        self.mode_selector = UiSelector(
+            label="Modalidad PvP",
+            options=[
+                ("1v1_local", "1 Vs 1 - Local"),
+                ("1v1_lan", "1 Vs 1 - Online"),
+                ("ctf", "Captura la Bandera"),
+            ],
+            center=(self.left_x, 320),
+            width=620,
+        )
+        self.mode_map = UiSelector(
+            label="Mapa",
+            options=self.NORMAL_MAP_OPTIONS,
+            center=(self.left_x, 490),
+            width=620,
+        )
+        if any(opt[0] == self.config.map_name for opt in self.NORMAL_MAP_OPTIONS):
+            self.mode_map.set_value(self.config.map_name)
+
+        self.lcontrol_img = scale_to_width(
+            load_image(st.GUISPRITES["lan_controls"]), 420
+        )
+        self.icon_lan = load_image(st.GUISPRITES["icon_Lan"], (60, 60))
+        self.local_ip = detect_local_ip()
+
+        self.blue_flag = (
+            load_image("Source/Sprites/Objects/BlueFlag.png", (58, 58))
+            if os.path.exists("Source/Sprites/Objects/BlueFlag.png")
+            else None
+        )
+        self.red_flag = (
+            load_image("Source/Sprites/Objects/RedFlag.png", (58, 58))
+            if os.path.exists("Source/Sprites/Objects/RedFlag.png")
+            else None
+        )
 
     def sync_configuration(self):
         self.config.mode = self.mode_selector.value
         self.config.map_name = self.mode_map.value
-        self.config.bot_difficulty = self.difficult.value
+        self.config.return_menu = self.screen_key
 
     def update(self, mouse_pos):
         self.mode_selector.update(mouse_pos)
         self.mode_map.update(mouse_pos)
-
-        if self.mode_selector.value in ("bot", "hordas"):
-            self.difficult.update(mouse_pos)
         self.back_btn.update(mouse_pos)
         self.skins_btn.update(mouse_pos)
         self.start_btn.update(mouse_pos)
@@ -540,20 +783,17 @@ class ModeSelect:
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             play_sfx("ui_back")
-            return "main_menu"
+            return "play_type"
 
         if self.mode_selector.handle_event(event):
-            self._sync_map_options()
             self.sync_configuration()
         if self.mode_map.handle_event(event):
             self.sync_configuration()
-        if self.mode_selector.value in ("bot", "hordas"):
-            if self.difficult.handle_event(event):
-                self.sync_configuration()
 
         if self.back_btn.is_clicked(event):
             return self.back_btn.action
         if self.skins_btn.is_clicked(event):
+            self.sync_configuration()
             return self.skins_btn.action
         if self.start_btn.is_clicked(event):
             self.sync_configuration()
@@ -566,54 +806,319 @@ class ModeSelect:
         cx = st.WINDOW_WIDTH // 2
         surface.blit(get_select_bg(), (0, 0))
         text_shadow(
-            surface,
-            "Seleccion el modo",
-            self.tittle_ftt,
-            (225, 225, 110),
-            (cx, 120),
+            surface, "Jugador Vs Jugador", self.tittle_ftt, (110, 210, 255), (cx, 120)
         )
         self.mode_selector.draw(surface)
         self.mode_map.draw(surface)
 
-        mode = self.mode_selector.value
+        info_box = pygame.Rect(0, 0, 620, 175)
+        info_box.center = (self.left_x, 705)
+        pygame.draw.rect(surface, (20, 28, 42), info_box, border_radius=10)
+        pygame.draw.rect(surface, (98, 120, 160), info_box, width=2, border_radius=10)
 
-        if mode in ("bot", "hordas"):
-            self.difficult.draw(surface)
-        elif mode == "1v1_local":
-            ctrl_rect = self.lcontrol_img.get_rect(center=(self.left_x, 710))
+        mode = self.mode_selector.value
+        if mode == "1v1_local":
+            ctrl_rect = self.lcontrol_img.get_rect(center=info_box.center)
             surface.blit(self.lcontrol_img, ctrl_rect)
         elif mode == "1v1_lan":
-            icon_rect = self.icon_lan.get_rect(center=(self.left_x - 210, 665))
+            icon_rect = self.icon_lan.get_rect(
+                center=(info_box.left + 72, info_box.centery)
+            )
             surface.blit(self.icon_lan, icon_rect)
             text_shadow(
                 surface,
                 f"IP Local: {self.local_ip}",
                 self.info_font,
                 (120, 220, 255),
-                (self.left_x + 40, 645),
+                (info_box.centerx + 30, info_box.centery - 20),
             )
-
-        preview = self.map_previews.get(self.mode_map.value)
-        if preview is not None:
-            preview_rect = preview.get_rect(center=(self.right_x, 470))
-            border_rect = preview_rect.inflate(16, 16)
-            pygame.draw.rect(surface, (20, 24, 34), border_rect, border_radius=10)
-            pygame.draw.rect(
-                surface, (255, 215, 90), border_rect, width=3, border_radius=10
-            )
-            surface.blit(preview, preview_rect)
-
             text_shadow(
                 surface,
-                f"Mapa: {self.mode_map.display_text}",
+                "Juega en red local (Puerto 5555)",
                 self.info_font,
-                (245, 245, 245),
-                (self.right_x, preview_rect.bottom + 42),
+                (205, 218, 235),
+                (info_box.centerx + 30, info_box.centery + 22),
+            )
+        elif mode == "ctf":
+            if self.blue_flag:
+                surface.blit(
+                    self.blue_flag,
+                    self.blue_flag.get_rect(
+                        center=(info_box.left + 64, info_box.centery)
+                    ),
+                )
+            if self.red_flag:
+                surface.blit(
+                    self.red_flag,
+                    self.red_flag.get_rect(
+                        center=(info_box.right - 64, info_box.centery)
+                    ),
+                )
+            text_shadow(
+                surface,
+                "Modo 1 Vs 1",
+                self.info_font,
+                (255, 225, 130),
+                (info_box.centerx, info_box.centery - 20),
+            )
+            text_shadow(
+                surface,
+                "Captura la bandera rival",
+                self.info_font,
+                (225, 232, 245),
+                (info_box.centerx, info_box.centery + 20),
             )
 
+        self._draw_map_preview(surface, self.mode_map)
         self.back_btn.draw(surface)
         self.skins_btn.draw(surface)
         self.start_btn.draw(surface)
+
+
+class PvBotMenu(_BaseMatchMenu):
+    """Configuración de partidas Jugador vs Bot (Duelo, Hordas Infinitas y CTF 1v1)."""
+
+    def __init__(self, menu_config):
+        super().__init__(menu_config, "pvbot_menu")
+        self.mode_selector = UiSelector(
+            label="Modalidad PvBot",
+            options=[
+                ("bot", "Duelo Vs Bot"),
+                ("hordas", "Hordas Infinitas"),
+                ("ctf", "Captura la Bandera"),
+            ],
+            center=(self.left_x, 300),
+            width=620,
+        )
+        self.mode_map = UiSelector(
+            label="Mapa",
+            options=self.NORMAL_MAP_OPTIONS,
+            center=(self.left_x, 460),
+            width=620,
+        )
+        self._sync_map_options()
+
+        self.difficult = UiSelector(
+            label="Dificultad del Bot",
+            options=[
+                ("facil", "Fácil"),
+                ("medio", "Medio"),
+                ("dificil", "Difícil"),
+                ("nightmare", "Nightmare"),
+                ("custom", "Custom"),
+            ],
+            center=(self.left_x, 620),
+            width=620,
+        )
+        self.difficult.set_value(self.config.bot_difficulty)
+
+        self.custom_btn = UiButton(
+            "Personalizar Bot",
+            center=(self.left_x, 760),
+            size=(420, 80),
+            style="b_blue",
+            font_size=26,
+            action="custom_bot",
+        )
+
+    def _sync_map_options(self):
+        if self.mode_selector.value == "hordas":
+            self.mode_map.options = self.HORDAS_MAP_OPTIONS
+            self.mode_map.index = 0
+        else:
+            self.mode_map.options = self.NORMAL_MAP_OPTIONS
+            if any(opt[0] == self.config.map_name for opt in self.NORMAL_MAP_OPTIONS):
+                self.mode_map.set_value(self.config.map_name)
+            else:
+                self.mode_map.index = 0
+
+    def sync_configuration(self):
+        self.config.mode = self.mode_selector.value
+        self.config.map_name = self.mode_map.value
+        self.config.bot_difficulty = self.difficult.value
+        self.config.return_menu = self.screen_key
+
+    def update(self, mouse_pos):
+        self.mode_selector.update(mouse_pos)
+        self.mode_map.update(mouse_pos)
+        self.difficult.update(mouse_pos)
+        if self.difficult.value == "custom":
+            self.custom_btn.update(mouse_pos)
+        self.back_btn.update(mouse_pos)
+        self.skins_btn.update(mouse_pos)
+        self.start_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
+            return "play_type"
+
+        if self.mode_selector.handle_event(event):
+            self._sync_map_options()
+            self.sync_configuration()
+        if self.mode_map.handle_event(event):
+            self.sync_configuration()
+        if self.difficult.handle_event(event):
+            self.sync_configuration()
+
+        if self.difficult.value == "custom" and self.custom_btn.is_clicked(event):
+            self.sync_configuration()
+            return self.custom_btn.action
+
+        if self.back_btn.is_clicked(event):
+            return self.back_btn.action
+        if self.skins_btn.is_clicked(event):
+            self.sync_configuration()
+            return self.skins_btn.action
+        if self.start_btn.is_clicked(event):
+            self.sync_configuration()
+            return self.start_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(get_select_bg(), (0, 0))
+        text_shadow(
+            surface, "Jugador Vs Bot", self.tittle_ftt, (255, 215, 95), (cx, 120)
+        )
+        self.mode_selector.draw(surface)
+        self.mode_map.draw(surface)
+        self.difficult.draw(surface)
+
+        if self.difficult.value == "custom":
+            self.custom_btn.draw(surface)
+
+        self._draw_map_preview(surface, self.mode_map)
+        self.back_btn.draw(surface)
+        self.skins_btn.draw(surface)
+        self.start_btn.draw(surface)
+
+
+class CustomBotScreen:
+    """Pantalla para ajustar parámetros de dificultad Custom del Bot."""
+
+    DEFAULT_CUSTOM = {
+        "speed_mult": 0.75,
+        "shoot_cooldown": 650,
+        "aim_spread": 5,
+        "dodge_chance": 0.50,
+    }
+
+    def __init__(self, menu_config):
+        self.config = menu_config
+        self.title_font = get_font(50)
+        cx = st.WINDOW_WIDTH // 2
+        cfg = self.config.custom_bot_config
+
+        self.speed_step = UiStepper(
+            "Velocidad del Bot",
+            cfg.get("speed_mult", 0.75),
+            0.30,
+            1.20,
+            0.05,
+            center=(cx, 310),
+            formatter=lambda v: f"{int(round(v * 100))}%",
+        )
+        self.fire_step = UiStepper(
+            "Cooldown de Disparo",
+            cfg.get("shoot_cooldown", 650),
+            250,
+            1500,
+            50,
+            center=(cx, 430),
+            formatter=lambda v: f"{int(v)} ms",
+        )
+        self.spread_step = UiStepper(
+            "Dispersión de Puntería",
+            cfg.get("aim_spread", 5),
+            0,
+            20,
+            1,
+            center=(cx, 550),
+            formatter=lambda v: f"{int(v)}°",
+        )
+        self.dodge_step = UiStepper(
+            "Probabilidad de Esquive",
+            cfg.get("dodge_chance", 0.50),
+            0.0,
+            1.0,
+            0.05,
+            center=(cx, 670),
+            formatter=lambda v: f"{int(round(v * 100))}%",
+        )
+        self.steppers = [
+            self.speed_step,
+            self.fire_step,
+            self.spread_step,
+            self.dodge_step,
+        ]
+
+        self.reset_btn = UiButton(
+            "Restablecer",
+            center=(cx - 220, 860),
+            size=(340, 92),
+            style="b_blue",
+            font_size=26,
+            action="reset",
+        )
+        self.back_btn = UiButton(
+            "Listo",
+            center=(cx + 220, 860),
+            size=(340, 92),
+            style="b_gold",
+            font_size=28,
+            action="pvbot_menu",
+        )
+
+    def _sync_to_config(self):
+        self.config.custom_bot_config = {
+            "speed_mult": self.speed_step.value,
+            "shoot_cooldown": int(self.fire_step.value),
+            "aim_spread": int(self.spread_step.value),
+            "dodge_chance": self.dodge_step.value,
+        }
+
+    def _reset_defaults(self):
+        self.speed_step.value = self.DEFAULT_CUSTOM["speed_mult"]
+        self.fire_step.value = self.DEFAULT_CUSTOM["shoot_cooldown"]
+        self.spread_step.value = self.DEFAULT_CUSTOM["aim_spread"]
+        self.dodge_step.value = self.DEFAULT_CUSTOM["dodge_chance"]
+        self._sync_to_config()
+
+    def update(self, mouse_pos):
+        for s in self.steppers:
+            s.update(mouse_pos)
+        self.reset_btn.update(mouse_pos)
+        self.back_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
+            self._sync_to_config()
+            return "pvbot_menu"
+
+        for s in self.steppers:
+            if s.handle_event(event):
+                self._sync_to_config()
+
+        if self.reset_btn.is_clicked(event):
+            self._reset_defaults()
+            return None
+        if self.back_btn.is_clicked(event):
+            self._sync_to_config()
+            return self.back_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        surface.blit(get_select_bg(), (0, 0))
+        text_shadow(
+            surface, "BOT PERSONALIZADO", self.title_font, (255, 225, 110), (cx, 140)
+        )
+        for s in self.steppers:
+            s.draw(surface)
+        self.reset_btn.draw(surface)
+        self.back_btn.draw(surface)
 
 
 class SkinSelector:
@@ -710,7 +1215,7 @@ class SkinSelector:
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             play_sfx("ui_back")
-            return "mode_select"
+            return self.config.return_menu
         if self.p1_selector.handle_event(event):
             self.config.p1_skin = self.p1_selector.value
             self._sync_p2_options()
@@ -718,7 +1223,7 @@ class SkinSelector:
             self.config.p2_skin = self.p2_selector.value
 
         if self.back_btn.is_clicked(event):
-            return self.back_btn.action
+            return self.config.return_menu
         return None
 
     def draw(self, surface):
@@ -757,10 +1262,11 @@ class LanLobbyScreen:
         self.status_font = get_font(24)
 
         cx = st.WINDOW_WIDTH // 2
-        self.local_ip = ModeSelect.detect_localIP()
-        self.status_text = "Listo para conectar (Port: 5000)"
+        self.local_ip = detect_local_ip()
+        self.status_text = "Listo para conectar (Puerto: 5555)"
         self.status_color = (180, 210, 255)
         self.ip_active = False
+        self.is_waiting = False
 
         self.role_select = UiSelector(
             label="Rol en la Red LAN",
@@ -793,37 +1299,49 @@ class LanLobbyScreen:
         self.status_text = text
         self.status_color = color
 
+    def set_waiting(self, waiting, text=None, color=(255, 225, 110)):
+        self.is_waiting = bool(waiting)
+        if text is not None:
+            self.set_status(text, color)
+        elif not self.is_waiting:
+            self.set_status("Listo para conectar (Puerto: 5555)", (180, 210, 255))
+
     def update(self, mouse_pos):
         self.role_select.update(mouse_pos)
-        self.connect_btn.text = (
-            "Crear Sala" if self.role_select.value == "host" else "Conectar"
-        )
+        if self.is_waiting:
+            self.connect_btn.text = "Cancelar"
+        else:
+            self.connect_btn.text = (
+                "Crear Sala" if self.role_select.value == "host" else "Conectar"
+            )
         self.connect_btn.update(mouse_pos)
         self.back_btn.update(mouse_pos)
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             play_sfx("ui_back")
-            return "mode_select"
-        if self.role_select.handle_event(event):
+            return self.config.return_menu
+        if not self.is_waiting and self.role_select.handle_event(event):
             self.config.lan_role = self.role_select.value
             self.ip_active = False
-            self.set_status("Listo para conectar (Port: 5000)")
+            self.set_status("Listo para conectar (Puerto: 5555)")
 
-        if self.role_select.value == "client":
+        if not self.is_waiting and self.role_select.value == "client":
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self.ip_active = self.ip_box.collidepoint(event.pos)
             elif event.type == pygame.KEYDOWN and self.ip_active:
                 if event.key == pygame.K_BACKSPACE:
                     self.config.lan_ip = self.config.lan_ip[:-1]
-                if event.key == pygame.K_RETURN:
+                elif event.key == pygame.K_RETURN:
                     return "lan_connect"
                 elif event.unicode in "0123456789." and len(self.config.lan_ip) < 15:
                     self.config.lan_ip += event.unicode
 
         if self.back_btn.is_clicked(event):
-            return self.back_btn.action
+            return self.config.return_menu
         if self.connect_btn.is_clicked(event):
+            if self.is_waiting:
+                return "lan_cancel"
             self.config.lan_role = self.role_select.value
             return self.connect_btn.action
         return None
@@ -920,6 +1438,101 @@ class PauseOverlay:
             btn.draw(surface)
 
 
+class ConnectionErrorOverlay:
+    """Overlay modal mostrado al perder la conexión LAN sin cerrar la partida."""
+
+    def __init__(self):
+        cx = st.WINDOW_WIDTH // 2
+        cy = st.WINDOW_HEIGHT // 2
+        self.overlay = pygame.Surface(
+            (st.WINDOW_WIDTH, st.WINDOW_HEIGHT), pygame.SRCALPHA
+        )
+        self.overlay.fill((10, 14, 22, 185))
+
+        self.card_rect = pygame.Rect(0, 0, 1180, 560)
+        self.card_rect.center = (cx, cy)
+
+        self.title_font = get_font(48)
+        self.msg_font = get_font(26)
+        self.hint_font = get_font(22)
+        self.status_font = get_font(24)
+
+        self.error_msg = "Se perdió la conexión con el otro jugador."
+        self.status_text = ""
+        self.status_color = (255, 225, 110)
+
+        self.reconnect_btn = UiButton(
+            "Reintentar",
+            center=(cx - 240, cy + 165),
+            size=(400, 96),
+            style="b_gold",
+            font_size=28,
+            action="reconnect",
+        )
+        self.menu_btn = UiButton(
+            "Volver al Menú",
+            center=(cx + 240, cy + 165),
+            size=(400, 96),
+            style="b_red",
+            font_size=26,
+            action="main_menu",
+        )
+
+    def set_error(self, error_msg, status_text="", status_color=(255, 225, 110)):
+        self.error_msg = error_msg or "Se perdió la conexión con el otro jugador."
+        self.status_text = status_text
+        self.status_color = status_color
+
+    def update(self, mouse_pos):
+        self.reconnect_btn.update(mouse_pos)
+        self.menu_btn.update(mouse_pos)
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            play_sfx("ui_back")
+            return "main_menu"
+        if self.reconnect_btn.is_clicked(event):
+            return self.reconnect_btn.action
+        if self.menu_btn.is_clicked(event):
+            return self.menu_btn.action
+        return None
+
+    def draw(self, surface):
+        cx = st.WINDOW_WIDTH // 2
+        cy = st.WINDOW_HEIGHT // 2
+        surface.blit(self.overlay, (0, 0))
+
+        pygame.draw.rect(surface, (20, 26, 40), self.card_rect, border_radius=16)
+        pygame.draw.rect(
+            surface, (235, 95, 95), self.card_rect, width=3, border_radius=16
+        )
+
+        text_shadow(
+            surface, "ERROR DE CONEXIÓN", self.title_font, (255, 110, 110), (cx, cy - 175)
+        )
+        text_shadow(
+            surface, self.error_msg, self.msg_font, (245, 248, 255), (cx, cy - 75)
+        )
+        text_shadow(
+            surface,
+            "Por favor, verifica o reconecta el cable Ethernet / red LAN.",
+            self.hint_font,
+            (185, 205, 230),
+            (cx, cy - 15),
+        )
+        if self.status_text:
+            text_shadow(
+                surface,
+                self.status_text,
+                self.status_font,
+                self.status_color,
+                (cx, cy + 55),
+            )
+
+        self.reconnect_btn.draw(surface)
+        self.menu_btn.draw(surface)
+
+
 class ResultScreen:
     def __init__(self):
         cx = st.WINDOW_WIDTH // 2
@@ -989,6 +1602,10 @@ class ResultScreen:
         if self.subtitle:
             color = (255, 255, 110) if self.is_victory else (255, 120, 120)
             text_shadow(surface, self.subtitle, self.subtitle_font, color, (cx, 540))
+        if self.score_text:
+            text_shadow(
+                surface, self.score_text, self.score_font, (220, 232, 248), (cx, 610)
+            )
 
         self.replay_btn.draw(surface)
         self.exit_btn.draw(surface)
@@ -1012,6 +1629,9 @@ class GameHUD:
         self.hud_hordas_bg = load_image(
             st.GUISPRITES["hud_hordas"], (st.WINDOW_WIDTH, self.hud_height)
         )
+        self.hud_flag_bg = load_image(
+            st.GUISPRITES["hud_flag"], (st.WINDOW_WIDTH, self.hud_height)
+        )
 
         self.title_font = get_font(22)
         self.badge_font = get_font(20)
@@ -1022,37 +1642,45 @@ class GameHUD:
         self.hordas_map_font = get_font(20)
         self.dash_font = get_font(18)
 
-        # Corazones ajustados a los 3 recuadros (57x74) del HUD
-        self.heart_red = load_image(st.GUISPRITES["heart_red"], (48, 48))
-        self.heart_gold = load_image(st.GUISPRITES["heart_gold"], (48, 48))
-        self.heart_empty = load_image(st.GUISPRITES["heart_empty"], (48, 48))
-        self.heart_broken = load_image(st.GUISPRITES["heart_broken"], (48, 48))
         self.icon_trophy = load_image(st.GUISPRITES["icon_trophy"], (44, 38))
 
-        # Iconos de poderes (ballesta, instakill, velocidad de disparo) llenando toda la barra
-        icon_size = (116, 46)
-        self.power_icons = {}
-        self.power_icons_dim = {}
-        for key, sprite_key in (
-            ("crossbow", "icon_crossbow"),
-            ("instakill", "icon_instakill"),
-            ("shoot_speed", "icon_shoot_speed"),
-        ):
-            img = load_image(st.GUISPRITES[sprite_key], icon_size)
-            self.power_icons[key] = img
-            dim = img.copy()
-            dim.set_alpha(85)
-            self.power_icons_dim[key] = dim
+        # Coordenadas exactas de las barras de vida y los 4 recuadros de perks integrados en HUD.png (1920x184)
+        self.left_hp_rect = pygame.Rect(59, 51, 255, 44)
+        self.right_hp_rect = pygame.Rect(1605, 51, 255, 44)
 
-        # Coordenadas exactas del interior de cada ranura en HUD.png escalado a 1920x184
-        self.left_heart_centers = [(85, 72), (166, 72), (246, 72)]
-        self.right_heart_centers = [(1834, 72), (1753, 72), (1673, 72)]
-
-        self.left_icons_rect = pygame.Rect(367, 49, 354, 46)
-        self.right_icons_rect = pygame.Rect(1199, 49, 354, 46)
+        self.left_power_rects = [
+            pygame.Rect(365, 50, 84, 46),  # Crossbow (azul)
+            pygame.Rect(460, 50, 83, 46),  # Instakill (rojo)
+            pygame.Rect(553, 50, 78, 46),  # Shoot Speed (naranja)
+            pygame.Rect(643, 50, 78, 46),  # Move Speed (verde)
+        ]
+        self.right_power_rects = [
+            pygame.Rect(1201, 50, 84, 46),
+            pygame.Rect(1296, 50, 83, 46),
+            pygame.Rect(1389, 50, 78, 46),
+            pygame.Rect(1479, 50, 78, 46),
+        ]
+        self.power_glow_colors = [
+            (110, 235, 255),  # Crossbow
+            (255, 110, 125),  # Instakill
+            (255, 210, 95),  # Shoot Speed
+            (115, 255, 165),  # Move Speed
+        ]
+        self._power_dim_overlays = []
+        self._power_lit_overlays = []
+        for r in self.left_power_rects:
+            dim = pygame.Surface(r.size, pygame.SRCALPHA)
+            dim.fill((10, 14, 24, 185))
+            self._power_dim_overlays.append(dim)
+            lit = pygame.Surface(r.size, pygame.SRCALPHA)
+            lit.fill((255, 255, 255, 28))
+            self._power_lit_overlays.append(lit)
 
         self.left_dash_rect = pygame.Rect(64, 124, 659, 25)
         self.right_dash_rect = pygame.Rect(1198, 124, 658, 25)
+
+        self.ctf_p1_score_center = (905, 65)
+        self.ctf_p2_score_center = (1012, 65)
 
         # Desplazamiento horizontal para centrar HUD_hordas.png en 1920 px
         self.hordas_dx = 35
@@ -1063,7 +1691,9 @@ class GameHUD:
         self.hordas_diff_rects = [
             pygame.Rect(1193 + self.hordas_dx, 121, 185, 29),  # Verde: rondas 1 - 8
             pygame.Rect(1382 + self.hordas_dx, 121, 191, 29),  # Amarillo: rondas 9 - 14
-            pygame.Rect(1577 + self.hordas_dx, 121, 184, 29),  # Rojo: ronda 15 en adelante
+            pygame.Rect(
+                1577 + self.hordas_dx, 121, 184, 29
+            ),  # Rojo: ronda 15 en adelante
         ]
         self._dim_overlays = [
             pygame.Surface((r.width, r.height), pygame.SRCALPHA)
@@ -1072,26 +1702,34 @@ class GameHUD:
         for ov in self._dim_overlays:
             ov.fill((10, 14, 24, 185))
 
-    def _draw_power_slot(self, surface, icon_key, center, active, label=None):
-        img = self.power_icons[icon_key] if active else self.power_icons_dim[icon_key]
-        rect = img.get_rect(center=center)
-        surface.blit(img, rect)
-        if active and label:
-            text_shadow(
+    def _draw_power_slot(self, surface, idx, rect, active, label=None):
+        if active:
+            surface.blit(self._power_lit_overlays[idx], rect.topleft)
+            pygame.draw.rect(
                 surface,
-                label,
-                self.badge_font,
-                (255, 240, 120),
-                (rect.right - 22, rect.bottom - 14),
-                offset=(2, 2),
+                self.power_glow_colors[idx],
+                rect,
+                width=2,
+                border_radius=4,
             )
+            if label:
+                text_shadow(
+                    surface,
+                    label,
+                    self.badge_font,
+                    (255, 245, 140),
+                    (rect.right - 18, rect.bottom - 13),
+                    offset=(2, 2),
+                )
+        else:
+            surface.blit(self._power_dim_overlays[idx], rect.topleft)
 
     def _draw_player_block(
         self,
         surface,
         player,
-        heart_centers,
-        icons_rect,
+        hp_rect,
+        power_rects,
         dash_rect,
         bar_ready_color,
         bar_charging_color,
@@ -1099,31 +1737,51 @@ class GameHUD:
     ):
         now = pygame.time.get_ticks()
 
-        # 1. Corazones de vida (rojos por defecto; con escudo, el último lleno o el primer vacío se vuelve dorado)
-        recently_hit = (now - getattr(player, "last_damage_time", -1000)) < 300
+        # 1. Barra de vida (verde por defecto; azul cuando tiene escudo que absorbe 1 disparo)
+        recently_hit = (now - getattr(player, "last_damage_time", -1000)) < 220
         has_shield = getattr(player, "has_shield", False)
-        gold_idx = min(player.hearts, player.max_hearts - 1) if has_shield else -1
-        for i, center in enumerate(heart_centers):
-            if i >= player.max_hearts:
-                break
-            if i == gold_idx:
-                img = self.heart_gold
-            elif i < player.hearts:
-                img = self.heart_red
-            elif i == player.hearts and recently_hit:
-                img = self.heart_broken
+        max_hp = max(1, getattr(player, "max_hearts", 3))
+        hp_ratio = max(0.0, min(1.0, player.hearts / max_hp))
+
+        pygame.draw.rect(surface, (20, 26, 36), hp_rect, border_radius=6)
+        fill_w = int(hp_rect.width * hp_ratio)
+        if fill_w > 0:
+            fill_x = (hp_rect.right - fill_w) if align_right else hp_rect.left
+            fill_rect = pygame.Rect(fill_x, hp_rect.top, fill_w, hp_rect.height)
+            if has_shield:
+                bar_color = (50, 180, 255)
+                hi_color = (125, 220, 255)
             else:
-                img = self.heart_empty
-            surface.blit(img, img.get_rect(center=center))
+                bar_color = (55, 205, 95)
+                hi_color = (115, 240, 145)
+            pygame.draw.rect(surface, bar_color, fill_rect, border_radius=6)
+            hi_rect = pygame.Rect(fill_x + 2, hp_rect.top + 2, max(0, fill_w - 4), 10)
+            if hi_rect.width > 0:
+                pygame.draw.rect(surface, hi_color, hi_rect, border_radius=4)
 
-        # 2. Iconos de ballesta, instakill y velocidad de disparo en el recuadro superior
-        slot_w = icons_rect.width / 3
-        cy = icons_rect.centery
+        if recently_hit:
+            flash = pygame.Surface(hp_rect.size, pygame.SRCALPHA)
+            flash.fill((255, 70, 70, 115))
+            surface.blit(flash, hp_rect.topleft)
 
+        # Divisiones sutiles de los 3 disparos
+        if max_hp > 1:
+            for i in range(1, max_hp):
+                div_x = hp_rect.left + int(hp_rect.width * i / max_hp)
+                pygame.draw.line(
+                    surface,
+                    (16, 20, 30),
+                    (div_x, hp_rect.top + 3),
+                    (div_x, hp_rect.bottom - 3),
+                    2,
+                )
+
+        # 2. Iluminar los 4 recuadros de perks integrados en el HUD
         crossbow_ammo = getattr(player, "special_ammo", 0)
         instakill_charges = getattr(player, "instakill_charges", 0)
         instakill_until = getattr(player, "instakill_until", 0)
         rapid_fire_until = getattr(player, "rapid_fire_until", 0)
+        speed_boost_until = getattr(player, "speed_boost_until", 0)
 
         instakill_active = instakill_charges > 0 or instakill_until > now
         if instakill_charges > 0:
@@ -1138,19 +1796,20 @@ class GameHUD:
             f"{(rapid_fire_until - now + 999) // 1000}s" if rapid_active else None
         )
 
+        speed_active = speed_boost_until > now
+        speed_label = (
+            f"{(speed_boost_until - now + 999) // 1000}s" if speed_active else None
+        )
+
         powers = [
-            (
-                "crossbow",
-                crossbow_ammo > 0,
-                f"x{crossbow_ammo}" if crossbow_ammo > 0 else None,
-            ),
-            ("instakill", instakill_active, instakill_label),
-            ("shoot_speed", rapid_active, rapid_label),
+            (crossbow_ammo > 0, f"x{crossbow_ammo}" if crossbow_ammo > 0 else None),
+            (instakill_active, instakill_label),
+            (rapid_active, rapid_label),
+            (speed_active, speed_label),
         ]
 
-        for idx, (key, active, label) in enumerate(powers):
-            cx = int(icons_rect.left + slot_w * (idx + 0.5))
-            self._draw_power_slot(surface, key, (cx, cy), active, label)
+        for idx, ((active, label), rect) in enumerate(zip(powers, power_rects)):
+            self._draw_power_slot(surface, idx, rect, active, label)
 
         # 3. Barra de carga del dash en la ranura inferior
         dash_cd = max(1, getattr(player, "dash_cooldown", 2000))
@@ -1184,33 +1843,61 @@ class GameHUD:
 
     def draw(self, surface, session):
         is_hordas = session.mode == "hordas"
+        is_ctf = session.mode == "ctf"
         dx = self.hordas_dx if is_hordas else 0
         cx = st.WINDOW_WIDTH // 2 + dx
 
-        # Marco del nuevo HUD sobre el fondo de pantalla (select_menu_bg.jpg)
-        surface.blit(
-            self.hud_hordas_bg if is_hordas else self.hud_bg, (dx, 0)
-        )
+        # Marco del HUD según modalidad (estándar, hordas o captura la bandera)
+        if is_hordas:
+            hud_bg = self.hud_hordas_bg
+        elif is_ctf:
+            hud_bg = self.hud_flag_bg
+        else:
+            hud_bg = self.hud_bg
+        surface.blit(hud_bg, (dx, 0))
 
         # Lado Izquierdo: Jugador 1
-        left_hearts = [(x + dx, y) for (x, y) in self.left_heart_centers]
+        left_powers = [r.move(dx, 0) for r in self.left_power_rects]
         self._draw_player_block(
             surface,
             session.player1,
-            left_hearts,
-            self.left_icons_rect.move(dx, 0),
+            self.left_hp_rect.move(dx, 0),
+            left_powers,
             self.left_dash_rect.move(dx, 0),
             bar_ready_color=(65, 220, 255),
             bar_charging_color=(55, 130, 185),
             align_right=False,
         )
 
-        # Centro: en Hordas muestra score progresivo + nombre del mapa; en PvP/Bot mantiene marcador
-        surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 46)))
+        # Centro: CTF usa las banderas integradas en HUD_flag.png; Hordas usa score progresivo; PvP/Bot marcador
         map_label = self.MAP_DISPLAY_NAMES.get(
             session.map_name, session.map_name.capitalize()
         )
-        if is_hordas:
+        if is_ctf:
+            p2_score = session.player2.score if session.player2 else 0
+            text_shadow(
+                surface,
+                str(session.player1.score),
+                self.hordas_num_font,
+                (140, 225, 255),
+                self.ctf_p1_score_center,
+            )
+            text_shadow(
+                surface,
+                str(p2_score),
+                self.hordas_num_font,
+                (255, 175, 120),
+                self.ctf_p2_score_center,
+            )
+            text_shadow(
+                surface,
+                map_label,
+                self.small_font,
+                (200, 215, 235),
+                (cx, 132),
+            )
+        elif is_hordas:
+            surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 46)))
             score_val = getattr(session, "hordas_score", 0)
             text_shadow(
                 surface,
@@ -1227,6 +1914,7 @@ class GameHUD:
                 (cx, 140),
             )
         else:
+            surface.blit(self.icon_trophy, self.icon_trophy.get_rect(center=(cx, 46)))
             p2_score = session.player2.score if session.player2 else 0
             text_shadow(
                 surface,
@@ -1248,8 +1936,8 @@ class GameHUD:
             self._draw_player_block(
                 surface,
                 session.player2,
-                self.right_heart_centers,
-                self.right_icons_rect,
+                self.right_hp_rect,
+                self.right_power_rects,
                 self.right_dash_rect,
                 bar_ready_color=(255, 175, 70),
                 bar_charging_color=(180, 110, 50),
@@ -1289,4 +1977,6 @@ class GameHUD:
                 if idx != active_idx:
                     surface.blit(self._dim_overlays[idx], rect.topleft)
                 else:
-                    pygame.draw.rect(surface, glow_color, rect, width=2, border_radius=4)
+                    pygame.draw.rect(
+                        surface, glow_color, rect, width=2, border_radius=4
+                    )

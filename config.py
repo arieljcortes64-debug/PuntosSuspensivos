@@ -90,12 +90,12 @@ DROP_TYPES = {
     },
     "rapid_fire": {
         "color": (255, 220, 70),
-        "sprite": "Source/Sprites/Objects/orb_speed.png",
+        "sprite": "Source/Sprites/Objects/orb_shootSpeed.png",
         "weight": 16 * 0.4,
     },
     "speed": {
         "color": (255, 240, 80),
-        "sprite": "Source/Sprites/Objects/orb_speed.png",
+        "sprite": "Source/Sprites/Objects/orb_movementSpeed.png",
         "weight": 12 * 0.4,
     },
     "instakill": {
@@ -151,9 +151,11 @@ GUISPRITES = {
     "defeat": "Source/Sprites/GUI/defeat.png",
     "hud": "Source/Sprites/GUI/HUD.png",
     "hud_hordas": "Source/Sprites/GUI/HUD_hordas.png",
-    "icon_crossbow": "Source/Sprites/GUI/CrossBow.png",
-    "icon_instakill": "Source/Sprites/GUI/InstaKill.png",
-    "icon_shoot_speed": "Source/Sprites/GUI/ShootSpeed.png",
+    "hud_flag": "Source/Sprites/GUI/HUD_flag.png",
+    "icon_crossbow": "Source/Sprites/GUI/icon_crossbow.png",
+    "icon_instakill": "Source/Sprites/GUI/icon_instakill.png",
+    "icon_shoot_speed": "Source/Sprites/GUI/icon_shootspeed.png",
+    "icon_speed": "Source/Sprites/GUI/icon_speed.png",
 }
 
 FONT = "Source/Fonts/VCR_OSD_MONO.ttf"

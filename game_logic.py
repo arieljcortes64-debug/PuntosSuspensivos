@@ -86,6 +86,8 @@ class Explosion(pygame.sprite.Sprite):
 
     def __init__(self, pos, size=54, frame_ms=48):
         super().__init__()
+        self.size = size
+        self.frame_idx = 0
         self.frames = _load_explosion_frames(size)
         if not self.frames:
             self.image = pygame.Surface((1, 1), pygame.SRCALPHA)
@@ -102,6 +104,7 @@ class Explosion(pygame.sprite.Sprite):
         if idx >= len(self.frames):
             self.kill()
             return
+        self.frame_idx = idx
         center = self.rect.center
         self.image = self.frames[idx]
         self.rect = self.image.get_rect(center=center)
@@ -183,6 +186,8 @@ class Bullet(pygame.sprite.Sprite):
         self.explosions_group = explosions_group
 
         angle = math.degrees(math.atan2(-self.direction.y, self.direction.x))
+        self.angle = angle
+        self.frame_idx = 0
         base_frames = _load_bullet_frames(34)
         self.frames = [pygame.transform.rotate(f, angle) for f in base_frames]
         self.frame_ms = 55
@@ -200,6 +205,7 @@ class Bullet(pygame.sprite.Sprite):
         frame_idx = (
             (pygame.time.get_ticks() - self.spawn_time) // self.frame_ms
         ) % len(self.frames)
+        self.frame_idx = frame_idx
         self.image = self.frames[frame_idx]
         self.rect = self.image.get_rect(center=center)
         self.hitbox.center = center
@@ -574,20 +580,39 @@ class Player(pygame.sprite.Sprite):
         players_group.add(self)
 
     def draw_hearts(self, surface, pos=None):
-        size = 14
-        spacing = 6
-        total_width = self.max_hearts * size + (self.max_hearts - 1) * spacing
+        bar_w = 56
+        bar_h = 9
 
         if pos is None:
-            start_x = self.hitbox.centerx - total_width // 2
-            start_y = self.hitbox.top - 22
+            start_x = self.hitbox.centerx - bar_w // 2
+            start_y = self.hitbox.top - 18
         else:
             start_x, start_y = pos
 
-        for i in range(self.max_hearts):
-            x = start_x + i * (size + spacing)
-            color = (230, 50, 70) if i < self.hearts else (60, 60, 60)
-            pygame.draw.rect(surface, color, (x, start_y, size, size), border_radius=4)
+        bg_rect = pygame.Rect(start_x, start_y, bar_w, bar_h)
+        pygame.draw.rect(surface, (25, 30, 40), bg_rect, border_radius=4)
+
+        ratio = max(0.0, min(1.0, self.hearts / max(1, self.max_hearts)))
+        fill_w = int((bar_w - 2) * ratio)
+        if fill_w > 0:
+            fill_color = (60, 190, 255) if self.has_shield else (65, 215, 100)
+            fill_rect = pygame.Rect(start_x + 1, start_y + 1, fill_w, bar_h - 2)
+            pygame.draw.rect(surface, fill_color, fill_rect, border_radius=3)
+
+        # Divisiones sutiles por cada disparo que aguanta
+        if self.max_hearts > 1:
+            for i in range(1, self.max_hearts):
+                div_x = start_x + int(bar_w * i / self.max_hearts)
+                pygame.draw.line(
+                    surface,
+                    (18, 22, 30),
+                    (div_x, start_y + 1),
+                    (div_x, start_y + bar_h - 2),
+                    1,
+                )
+
+        border_color = (120, 225, 255) if self.has_shield else (200, 215, 230)
+        pygame.draw.rect(surface, border_color, bg_rect, width=1, border_radius=4)
 
     def draw_shield(self, surface):
         if self.has_shield:
@@ -850,6 +875,7 @@ class Player(pygame.sprite.Sprite):
         explosions_group=None,
         drops_group=None,
         objective_pos=None,
+        mouse_pos=None,
     ):
         if self.control_mode == "bot":
             if target is not None:
@@ -866,6 +892,10 @@ class Player(pygame.sprite.Sprite):
                 self.apply_remote_input(
                     remote_data, bullets_group, explosions_group=explosions_group
                 )
+            else:
+                prev_pos = self.hitbox.center
+                if self._step_dash():
+                    self._update_body_visual(self.hitbox.center != prev_pos)
 
         else:  # Modo local
             prev_pos = self.hitbox.center
@@ -881,10 +911,11 @@ class Player(pygame.sprite.Sprite):
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
             if shoot_mouse is not None:
-                mouse_pos = pygame.math.Vector2(
-                    pygame.mouse.get_pos()
-                ) - pygame.math.Vector2(game_offset)
-                self.aim_at(mouse_pos)
+                raw_mouse = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
+                aim_pos = pygame.math.Vector2(raw_mouse) - pygame.math.Vector2(
+                    game_offset
+                )
+                self.aim_at(aim_pos)
             else:
                 self._set_aim_direction(self.movement.last_move_dir)
 
@@ -1188,7 +1219,7 @@ class GameSession:
                         self.match_over = True
                         self.winner = tag
 
-    def update(self, remote_data=None):
+    def update(self, remote_data=None, mouse_pos=None):
         if self.paused or self.match_over:
             return
         offset = self.game_rect.topleft
@@ -1200,6 +1231,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
                 self.player2.update(
                     self.bullets,
@@ -1238,6 +1270,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
             elif (
                 pygame.time.get_ticks() - self.player1.death_time
@@ -1277,6 +1310,7 @@ class GameSession:
                     self.bullets,
                     game_offset=offset,
                     explosions_group=self.explosions,
+                    mouse_pos=mouse_pos,
                 )
                 for bot in list(self.enemies):
                     bot.update(
@@ -1323,6 +1357,233 @@ class GameSession:
         else:
             screen.fill((30, 30, 30))
         screen.blit(self.game_surface, self.game_rect)
+
+    @staticmethod
+    def _serialize_player(player_id, player):
+        if player is None:
+            return None
+        now = pygame.time.get_ticks()
+        turret_elapsed = now - player.turret_anim_start
+        turret_total = player.turret_anim_ms * max(1, len(player.turret_frames) - 1)
+        return {
+            "id": player_id,
+            "x": player.hitbox.centerx,
+            "y": player.hitbox.centery,
+            "body_angle": round(player.body_angle, 1),
+            "turret_angle": round(player.turret_angle, 1),
+            "body_frame": player.body_frame_index,
+            "turret_shooting": 0 <= turret_elapsed < turret_total,
+            "hearts": player.hearts,
+            "max_hearts": player.max_hearts,
+            "score": player.score,
+            "alive": player.alive(),
+            "has_shield": player.has_shield,
+            "special_ammo": player.special_ammo,
+            "instakill_charges": player.instakill_charges,
+            "rapid_fire_rem": max(0, player.rapid_fire_until - now),
+            "speed_boost_rem": max(0, player.speed_boost_until - now),
+            "dash_elapsed": min(player.dash_cooldown, max(0, now - player.last_dash_time)),
+            "recently_hit": (now - player.last_damage_time) < 220,
+        }
+
+    def get_network_state(self, sfx_events=None):
+        """Exporta el snapshot completo de la partida en un dict serializable a JSON."""
+        players_data = []
+        for pid, player in (("p1", self.player1), ("p2", self.player2)):
+            serialized = self._serialize_player(pid, player)
+            if serialized is not None:
+                players_data.append(serialized)
+
+        bullets_data = [
+            {
+                "x": round(b.pos.x),
+                "y": round(b.pos.y),
+                "angle": round(getattr(b, "angle", 0.0), 1),
+                "frame": getattr(b, "frame_idx", 0),
+            }
+            for b in self.bullets
+        ]
+
+        drops_data = [
+            {"x": d.rect.centerx, "y": d.rect.centery, "type": d.drop_type}
+            for d in self.drops
+        ]
+
+        flags_data = []
+        for flag in getattr(self, "flags", []):
+            flags_data.append(
+                {
+                    "team": getattr(flag, "team", ""),
+                    "x": flag.rect.centerx,
+                    "y": flag.rect.centery,
+                    "is_home": getattr(flag, "is_home", True),
+                }
+            )
+
+        explosions_data = [
+            {
+                "x": e.rect.centerx,
+                "y": e.rect.centery,
+                "frame": getattr(e, "frame_idx", 0),
+                "size": getattr(e, "size", 54),
+            }
+            for e in self.explosions
+        ]
+
+        return {
+            "tipo": "state",
+            "map_name": self.map_name,
+            "paused": self.paused,
+            "match_over": self.match_over,
+            "winner": self.winner,
+            "players": players_data,
+            "bullets": bullets_data,
+            "drops": drops_data,
+            "flags": flags_data,
+            "explosions": explosions_data,
+            "sfx": list(sfx_events) if sfx_events else [],
+        }
+
+    def apply_network_state(self, state):
+        """Aplica en el Cliente el snapshot recibido del Host para renderizar con draw() y GameHUD."""
+        if not state:
+            return
+
+        remote_map = state.get("map_name")
+        if remote_map and remote_map != self.map_name:
+            self.load_match(
+                remote_map,
+                self.mode,
+                self.bot_difficulty,
+                self.max_waves,
+                self.rounds_to_win,
+                p1_skin=self.p1_skin,
+                p2_skin=self.p2_skin,
+            )
+
+        self.paused = bool(state.get("paused", False))
+        self.match_over = bool(state.get("match_over", False))
+        self.winner = state.get("winner")
+
+        now = pygame.time.get_ticks()
+        player_map = {"p1": self.player1, "p2": self.player2}
+        for pdata in state.get("players", []):
+            player = player_map.get(pdata.get("id"))
+            if player is None:
+                continue
+
+            pos = (pdata.get("x", 0), pdata.get("y", 0))
+            player.hitbox.center = pos
+            player.body_angle = float(pdata.get("body_angle", player.body_angle))
+            player.turret_angle = float(pdata.get("turret_angle", player.turret_angle))
+            frame_idx = int(pdata.get("body_frame", 0)) % max(1, len(player.body_frames))
+            player.body_frame_index = frame_idx
+            player.image = pygame.transform.rotate(
+                player.body_frames[frame_idx], player.body_angle
+            )
+            player.rect = player.image.get_rect(center=pos)
+
+            if pdata.get("turret_shooting"):
+                if now - player.turret_anim_start >= player.turret_anim_ms * max(
+                    1, len(player.turret_frames) - 1
+                ):
+                    player.turret_anim_start = now
+
+            player.hearts = int(pdata.get("hearts", player.max_hearts))
+            player.max_hearts = int(pdata.get("max_hearts", player.max_hearts))
+            player.score = int(pdata.get("score", 0))
+            player.has_shield = bool(pdata.get("has_shield", False))
+            player.special_ammo = int(pdata.get("special_ammo", 0))
+            player.instakill_charges = int(pdata.get("instakill_charges", 0))
+
+            rapid_rem = int(pdata.get("rapid_fire_rem", 0))
+            player.rapid_fire_until = (now + rapid_rem) if rapid_rem > 0 else 0
+            speed_rem = int(pdata.get("speed_boost_rem", 0))
+            player.speed_boost_until = (now + speed_rem) if speed_rem > 0 else 0
+            dash_elapsed = int(pdata.get("dash_elapsed", player.dash_cooldown))
+            player.last_dash_time = now - dash_elapsed
+            if pdata.get("recently_hit"):
+                player.last_damage_time = now
+
+            if pdata.get("alive", True):
+                if not player.alive():
+                    self.players.add(player)
+            else:
+                if player.alive():
+                    player.kill()
+
+        # Reconstrucción ligera de balas para renderizado en el Cliente
+        self.bullets.empty()
+        base_bullet_frames = _load_bullet_frames(34)
+        for bdata in state.get("bullets", []):
+            spr = pygame.sprite.Sprite()
+            f_idx = int(bdata.get("frame", 0)) % len(base_bullet_frames)
+            spr.image = pygame.transform.rotate(
+                base_bullet_frames[f_idx], float(bdata.get("angle", 0.0))
+            )
+            spr.rect = spr.image.get_rect(
+                center=(int(bdata.get("x", 0)), int(bdata.get("y", 0)))
+            )
+            self.bullets.add(spr)
+
+        # Reconstrucción de orbes
+        self.drops.empty()
+        for ddata in state.get("drops", []):
+            dtype = ddata.get("type")
+            if dtype in st.DROP_TYPES:
+                self.drops.add(
+                    DropOrb((int(ddata.get("x", 0)), int(ddata.get("y", 0))), drop_type=dtype)
+                )
+
+        # Reconstrucción de explosiones
+        self.explosions.empty()
+        for edata in state.get("explosions", []):
+            esize = int(edata.get("size", 54))
+            eframes = _load_explosion_frames(esize)
+            if eframes:
+                spr = pygame.sprite.Sprite()
+                f_idx = min(int(edata.get("frame", 0)), len(eframes) - 1)
+                spr.image = eframes[f_idx]
+                spr.rect = spr.image.get_rect(
+                    center=(int(edata.get("x", 0)), int(edata.get("y", 0)))
+                )
+                self.explosions.add(spr)
+
+        # Reproducir SFX sincronizados desde el Host
+        for sfx_key in state.get("sfx", []):
+            play_sfx(sfx_key)
+
+    def capture_local_input(self, mouse_pos=None, controls=None):
+        """Captura teclado y mouse local en el formato remote_data para enviar por LAN."""
+        controls = controls or st.DEFAULT_P1_CONTROLS
+        keys = pygame.key.get_pressed()
+        mouse = pygame.mouse.get_pressed()
+
+        dx = int(keys[controls["right"]]) - int(keys[controls["left"]])
+        dy = int(keys[controls["down"]]) - int(keys[controls["up"]])
+
+        raw_mouse = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
+        aim_pos = pygame.math.Vector2(raw_mouse) - pygame.math.Vector2(
+            self.game_rect.topleft
+        )
+
+        shoot_key = controls.get("shoot")
+        shoot_mouse = controls.get("shoot_mouse")
+        dash_key = controls.get("dash")
+        special_key = controls.get("special")
+
+        wants_shoot = (shoot_key is not None and keys[shoot_key]) or (
+            shoot_mouse is not None and mouse[shoot_mouse]
+        )
+
+        return {
+            "dx": dx,
+            "dy": dy,
+            "aim": [round(aim_pos.x, 1), round(aim_pos.y, 1)],
+            "shoot": bool(wants_shoot),
+            "dash": bool(dash_key is not None and keys[dash_key]),
+            "special": bool(special_key is not None and keys[special_key]),
+        }
 
 
 class Pathfinder:
