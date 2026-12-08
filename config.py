@@ -8,7 +8,7 @@ TITLE = "Puntos Suspensivos"
 SPEED = 8
 HEARTHS = 3
 ROUNDS_TO_WIN = 3
-
+CTF_POINTS_TO_WIN = 3 # > eto de aca e para el captura la bandera :sparkles:
 # Sprites
 
 SCALED_MAP = 7
@@ -105,6 +105,11 @@ DROP_TYPES = {
     },
 }
 
+FLAG_SPRITES = {
+    "P1": "Source/Sprites/Objects/flag_p1.png",
+    "P2": "Source/Sprites/Objects/flag_p2.png",
+}
+
 MUSIC = {
     "menu_music": "Source/SFX/piano_menu_loop.wav",
     "pvp_music": "Source/SFX/piano_pvp_loop.wav",
@@ -165,6 +170,7 @@ BOT_DIFFICULTIES = {
         "keep_distance": 320,
         "dodge_chance": 0.15,
         "orb_seek_range": 120,
+        "lead_factor": 0.0,
     },
     "medio": {
         "speed_mult": 0.65,
@@ -173,6 +179,7 @@ BOT_DIFFICULTIES = {
         "keep_distance": 250,
         "dodge_chance": 0.45,
         "orb_seek_range": 220,
+        "lead_factor": 0.45,
     },
     "dificil": {
         "speed_mult": 0.85,
@@ -181,6 +188,7 @@ BOT_DIFFICULTIES = {
         "keep_distance": 190,
         "dodge_chance": 0.80,
         "orb_seek_range": 280,
+        "lead_factor": 0.80,
     },
     "nightmare": {
         "speed_mult": 1.0,
@@ -189,6 +197,7 @@ BOT_DIFFICULTIES = {
         "keep_distance": 170,
         "dodge_chance": 0.95,
         "orb_seek_range": 350,
+        "lead_factor": 1.2,
     },
 }
 
@@ -249,3 +258,37 @@ SFX_DELAY = {
     "shoot": 45,
     "ui_hover": 40,
 }
+
+BOT_COMMENTS = {
+    "on_kill": [
+        "¡Un chimpancé sin ojos dispararía mejor!",
+        "¡Demasiado lento!",
+        "¿Estabas apuntando a la pared?",
+        "Mi abuela esquiva mejor que eso...",
+        "¡Directo al respawn!",
+        "¿Eso fue todo?",
+    ],
+    "on_death": [
+        "¡Suerte de principiante!",
+        "¡Eso fue lag!",
+        "Ya verás en la siguiente...",
+        "¡Me diste de pura casualidad!",
+        "¡Noooo!",
+    ],
+    "on_flag_steal": [
+        "¡Me llevo esto!",
+        "¡Atrápame si puedes!",
+        "¡Bandera mía!",
+    ],
+    "on_instakill": [
+        "¡Corre ahora!",
+        "¡Un tiro y adiós!",
+        "¡Ahora sí despídete!",
+    ],
+    "on_hit": [
+        "¡Oye, eso duele!",
+        "¡Apenas un rasguño!",
+        "¿Eso es todo lo que tienes?",
+    ],
+}
+

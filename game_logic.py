@@ -9,8 +9,6 @@ from sfx import *
 import config as st
 from additions import mapping
 
-# CAMBIO: Caché global y helpers para cargar una sola vez los frames animados de
-# skins (cuerpo + torreta con pivote centrado), balas (bullet_1..4) y explosiones (explosion_1..6).
 _SPRITE_CACHE = {}
 
 
@@ -84,10 +82,7 @@ def _load_explosion_frames(size=54):
     _SPRITE_CACHE[key] = frames
     return frames
 
-
-# CAMBIO: Nueva clase Explosion para reproducir la animación de 6 frames al impactar una bala o destruir un tanque.
 class Explosion(pygame.sprite.Sprite):
-    """Animación de explosión al impactar una bala o destruir un tanque."""
 
     def __init__(self, pos, size=54, frame_ms=48):
         super().__init__()
@@ -113,7 +108,6 @@ class Explosion(pygame.sprite.Sprite):
 
 
 class Movement:
-    """Calcula y aplica el movimiento normalizado con colisiones contra muros."""
 
     def __init__(self, rect, speed=st.SPEED, controls=None, walls=None):
         self.rect = rect
@@ -150,7 +144,6 @@ class Movement:
             if dy == 0 and direction.y != 0:
                 dy = 1 if direction.y > 0 else -1
 
-            # 1. Mover en X y revisar colisión horizontal con cada muro
             self.rect.x += dx
             for wall in self.walls:
                 if self.rect.colliderect(wall):
@@ -159,7 +152,6 @@ class Movement:
                     elif dx < 0:
                         self.rect.left = wall.right
 
-            # 2. Mover en Y y revisar colisión vertical con cada muro
             self.rect.y += dy
             for wall in self.walls:
                 if self.rect.colliderect(wall):
@@ -169,10 +161,7 @@ class Movement:
                         self.rect.top = wall.bottom
 
 
-# CAMBIO: Bullet ahora usa los 4 sprites animados (bullet_1..4.png) rotados hacia la dirección de disparo,
-# separa su colisión en self.hitbox (14x14) y genera una Explosion al chocar con un muro.
 class Bullet(pygame.sprite.Sprite):
-    """Proyectil animado disparado por un jugador o bot."""
 
     def __init__(
         self,
@@ -229,8 +218,6 @@ class Bullet(pygame.sprite.Sprite):
             self.kill()
 
 
-# CAMBIO: DropOrb ahora usa los sprites reales de Source/Sprites/Objects/ cacheados en _SPRITE_CACHE
-# (todos normalizados al mismo tamaño de 56x56) y soporta el orbe instakill para integrarse con el HUD.
 class DropOrb(pygame.sprite.Sprite):
     def __init__(self, pos, drop_type=None, size=(56, 56)):
         super().__init__()
@@ -276,6 +263,7 @@ class DropOrb(pygame.sprite.Sprite):
         elif self.drop_type == "instakill":
             player.instakill_charges = getattr(player, "instakill_charges", 0) + 1
             play_sfx("pickup_instakill")
+            player.say("on_instakill")
         self.kill()
 
     @staticmethod
@@ -302,8 +290,49 @@ class DropOrb(pygame.sprite.Sprite):
         drops_group.add(DropOrb(pos))
 
 
+class Flag(pygame.sprite.Sprite):
+    def __init__(self, team, home_pos, size=(35, 44)):
+        super().__init__()
+        self.team = team
+        self.home_pos = home_pos
+        self.carrier = None
+        self.is_home = True
+
+        sprite_path = st.FLAG_SPRITES.get(team)
+        if sprite_path and os.path.exists(sprite_path):
+            raw = pygame.image.load(sprite_path).convert_alpha()
+            self.image = pygame.transform.smoothscale(raw, size)
+        else:
+            self.image = pygame.Surface(size, pygame.SRCALPHA)
+            color = (70, 180, 255) if team == "P1" else (240, 75, 75)
+            pygame.draw.rect(self.image, (230, 230, 230), (6, 4, 4, size[1] - 8))
+            pygame.draw.polygon(
+                self.image, color, [(10, 6), (size[0] - 4, 14), (10, 24)]
+            )
+        self.rect = self.image.get_rect(center=home_pos)
+
+    def return_home(self):
+        self.carrier = None
+        self.is_home = True
+        self.rect.center = self.home_pos
+
+    def drop(self, pos):
+        self.carrier = None
+        self.is_home = False
+        self.rect.center = pos
+
+    def update(self):
+        if self.carrier is not None:
+            if self.carrier.alive():
+                self.rect.center = (
+                    self.carrier.hitbox.centerx,
+                    self.carrier.hitbox.top - 14,
+                )
+            else:
+                self.drop(self.carrier.hitbox.center)
+
+
 class Player(pygame.sprite.Sprite):
-    """Representa un tanque (local, remoto LAN o bot) con habilidades, vida y movimiento."""
 
     def __init__(
         self,
@@ -317,11 +346,9 @@ class Player(pygame.sprite.Sprite):
         max_hearts=st.HEARTHS,
         bot_difficulty="medio",
         skin="default",
+        custom_bot_config=None,
     ):
         super().__init__()
-        # CAMBIO: En lugar de cargar una sola imagen estática (sprite_path), ahora Player recibe `skin`,
-        # carga los 4 frames animados del cuerpo y los 4 de la torreta desde config.TANK_SKINS,
-        # y mantiene ángulos independientes para el cuerpo (movimiento) y la torreta (apuntado/mouse).
         self.skin = skin if skin in st.TANK_SKINS else "default"
         self.body_frames, self.turret_frames = _load_skin_frames(
             self.skin, body_width=54
@@ -330,26 +357,23 @@ class Player(pygame.sprite.Sprite):
         self.last_body_anim_time = 0
         self.body_anim_ms = 85
         self.body_angle = -90.0
-
         self.turret_angle = -90.0
         self.turret_anim_start = -1000
         self.turret_anim_ms = 55
-
         self.original_image = self.body_frames[0]
         self.image = pygame.transform.rotate(self.original_image, self.body_angle)
-
         self.rect = self.image.get_rect(center=pos)
         base_hitbox_rect = pygame.Rect(0, 0, size[0], size[1])
         base_hitbox_rect.center = pos
         self.hitbox = base_hitbox_rect.inflate(*st.PLAYER_HITBOX_SHRINK)
-
         self.control_mode = control_mode
         self.movement = Movement(
             self.hitbox, speed=speed, controls=controls, walls=walls
+
         )
 
-        # Combate, vida y respawn
         self.aim_direction = pygame.math.Vector2(1, 0)
+        self.velocity = pygame.math.Vector2(0, 0)
         self.shoot_cooldown = 400
         self.last_shot_time = 0
         self.max_hearts = max_hearts
@@ -359,8 +383,8 @@ class Player(pygame.sprite.Sprite):
         self.respawn_delay = 2000
         self.death_time = None
         self.last_damage_time = -1000
-
-        # Habilidades: Dash (Q), Escudo (orbe), Ballesta triple (E / orbe)
+        self.comment_text = ""
+        self.comment_until = 0
         self.base_speed = speed
         self.dash_speed = speed * 2.5
         self.dash_duration = 150
@@ -377,10 +401,13 @@ class Player(pygame.sprite.Sprite):
         self.speed_boost_until = 0
         self.instakill_charges = 0
 
-        # Configuración de IA si es bot
-        self.bot_config = st.BOT_DIFFICULTIES.get(
+        preset = st.BOT_DIFFICULTIES.get(
             bot_difficulty, st.BOT_DIFFICULTIES["medio"]
-        )
+        ).copy()
+        if custom_bot_config:
+            preset.update(custom_bot_config)
+        self.bot_config = preset
+
         self.path = []
         self.last_path_time = 0
         self.strafe_dir = random.choice((-1, 1))
@@ -396,9 +423,6 @@ class Player(pygame.sprite.Sprite):
         if direction.length_squared() > 0:
             self._set_aim_direction(direction.normalize())
 
-    # CAMBIO: _set_aim_direction ahora rota únicamente la torreta (turret_angle) hacia el mouse/objetivo.
-    # _update_body_visual rota el cuerpo hacia la dirección de movimiento y anima los 4 frames de orugas al moverse.
-    # draw_turret dibuja la torreta encima del cuerpo y reproduce la animación de disparo (frames 1..3).
     def _set_aim_direction(self, direction):
         self.aim_direction = direction
         self.turret_angle = math.degrees(math.atan2(-direction.y, direction.x)) - 90
@@ -433,7 +457,6 @@ class Player(pygame.sprite.Sprite):
         surface.blit(rotated_turret, rotated_turret.get_rect(center=self.hitbox.center))
 
     def _step_dash(self):
-        """Si el tanque está en medio de un dash, aplica el impulso y devuelve True."""
         if pygame.time.get_ticks() >= self.dash_until:
             return False
 
@@ -452,8 +475,6 @@ class Player(pygame.sprite.Sprite):
         self.dash_direction = self.movement.last_move_dir.copy()
         play_sfx("dash", volume_mult=0.5 if self.control_mode == "bot" else 1.0)
 
-    # CAMBIO: shoot y shoot_special activan la animación de disparo de la torreta (turret_anim_start)
-    # y pasan explosions_group a Bullet para que genere explosiones al impactar.
     def shoot(self, bullets_group, spread_deg=0, explosions_group=None):
         now = pygame.time.get_ticks()
         if now - self.last_shot_time < self._current_shoot_cooldown():
@@ -516,7 +537,7 @@ class Player(pygame.sprite.Sprite):
             )
             bullets_group.add(bullet)
 
-    def take_damage(self, amount=1, attacker=None):
+    def take_damage(self, amount=1, attacker=None, award_score=True):
         if self.has_shield:
             self.has_shield = False
             play_sfx("shield_break")
@@ -526,12 +547,17 @@ class Player(pygame.sprite.Sprite):
         self.last_damage_time = pygame.time.get_ticks()
         if self.hearts == 0:
             play_sfx("tank_explosion")
-            if attacker is not None:
+            if award_score and attacker is not None:
                 attacker.score += 1
+            if attacker is not None:
+                attacker.say("on_kill")
+            self.say("on_death")
             self.death_time = pygame.time.get_ticks()
             self.kill()
         else:
             play_sfx("tank_hit")
+            if random.random() < 0.35:
+                self.say("on_hit")
 
     def respawn(self, players_group):
         self.hearts = self.max_hearts
@@ -567,6 +593,37 @@ class Player(pygame.sprite.Sprite):
         if self.has_shield:
             pygame.draw.circle(surface, (90, 210, 255), self.hitbox.center, 44, width=3)
 
+    def say(self, event_key, duration_ms=2500):
+        if self.control_mode != "bot":
+            return
+        phrases = st.BOT_COMMENTS.get(event_key)
+        if phrases:
+            self.comment_text = random.choice(phrases)
+            self.comment_until = pygame.time.get_ticks() + duration_ms
+
+    def draw_comment(self, surface):
+        if not self.comment_text or pygame.time.get_ticks() >= self.comment_until:
+            return
+        if "comment_font" not in _SPRITE_CACHE:
+            if os.path.exists(st.FONT):
+                _SPRITE_CACHE["comment_font"] = pygame.font.Font(st.FONT, 16)
+            else:
+                _SPRITE_CACHE["comment_font"] = pygame.font.SysFont("consolas", 16, bold=True)
+        font = _SPRITE_CACHE["comment_font"]
+        text_surf = font.render(self.comment_text, True, (245, 245, 245))
+        pad_x, pad_y = 10, 6
+        box_rect = pygame.Rect(
+            0, 0, text_surf.get_width() + pad_x * 2, text_surf.get_height() + pad_y * 2
+        )
+        box_rect.midbottom = (self.hitbox.centerx, self.hitbox.top - 30)
+        box_rect.clamp_ip(surface.get_rect().inflate(-8, -8))
+
+        bubble = pygame.Surface(box_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(bubble, (18, 22, 34, 210), bubble.get_rect(), border_radius=8)
+        pygame.draw.rect(bubble, (220, 225, 240, 220), bubble.get_rect(), width=2, border_radius=8)
+        bubble.blit(text_surf, (pad_x, pad_y))
+        surface.blit(bubble, box_rect)
+
     def apply_remote_input(self, data, bullets_group=None, explosions_group=None):
         """Aplica controles recibidos por LAN: {dx, dy, aim, shoot, dash, special}."""
         prev_pos = self.hitbox.center
@@ -595,29 +652,93 @@ class Player(pygame.sprite.Sprite):
         end = target.hitbox.center
         return not any(wall.clipline(start, end) for wall in self.movement.walls)
 
-    def _try_dodge_bullet(self, bullets_group):
-        if bullets_group is None:
-            return
-        now = pygame.time.get_ticks()
-        if now - self.last_dash_time < self.dash_cooldown:
-            return
+    def _get_evade_direction(self, bullets_group):
+        if not bullets_group:
+            return None
 
         bot_pos = pygame.math.Vector2(self.hitbox.center)
+        now = pygame.time.get_ticks()
+
         for bullet in bullets_group:
             if bullet.owner is self:
                 continue
-            to_bot = bot_pos - bullet.pos
-            if (
-                0 < to_bot.length() < 170
-                and bullet.direction.dot(to_bot.normalize()) > 0.6
-            ):
-                if random.random() < self.bot_config.get("dodge_chance", 0.4):
-                    dodge_dir = bullet.direction.rotate(random.choice((-90, 90)))
-                    self.movement.last_move_dir = dodge_dir
-                    self.start_dash()
-                return
 
-    def update_bot(self, target, bullets_group, explosions_group=None):
+            to_bot = bot_pos - bullet.pos
+            dist = to_bot.length()
+            if 0 < dist < 260 and bullet.direction.dot(to_bot.normalize()) > 0.75:
+                side_a = bullet.direction.rotate(90)
+                side_b = bullet.direction.rotate(-90)
+                evade_dir = side_a if to_bot.dot(side_a) >= 0 else side_b
+
+
+                test_rect = self.hitbox.move(
+                    round(evade_dir.x * 32), round(evade_dir.y * 32)
+                )
+                if any(test_rect.colliderect(w) for w in self.movement.walls):
+                    evade_dir = side_b if evade_dir == side_a else side_a
+
+                if dist < 120 and now - self.last_dash_time >= self.dash_cooldown:
+                    if random.random() < self.bot_config.get("dodge_chance", 0.4):
+                        self.movement.last_move_dir = evade_dir
+                        self.start_dash()
+                        return None
+
+                return evade_dir
+
+        return None
+
+    def _predict_target_pos(self, target, bullet_speed=15):
+        target_pos = pygame.math.Vector2(target.hitbox.center)
+        lead_factor = self.bot_config.get("lead_factor", 0.5)
+        if lead_factor <= 0 or target.velocity.length_squared() == 0:
+            return target_pos
+
+        dist = pygame.math.Vector2(self.hitbox.center).distance_to(target_pos)
+        frames_to_hit = min(dist / max(bullet_speed, 1), 45)
+        predicted = target_pos + target.velocity * (frames_to_hit * lead_factor)
+
+        if any(w.clipline(self.hitbox.center, predicted) for w in self.movement.walls):
+            return target_pos
+        return predicted
+
+    def _can_walk_straight_to(self, point):
+        dx = point[0] - self.hitbox.centerx
+        dy = point[1] - self.hitbox.centery
+        for cx, cy in (
+            self.hitbox.topleft,
+            self.hitbox.topright,
+            self.hitbox.bottomleft,
+            self.hitbox.bottomright,
+        ):
+            if any(
+                wall.clipline((cx, cy), (cx + dx, cy + dy)) for wall in self.movement.walls
+            ):
+                return False
+        return True
+
+    def _find_nearest_orb(self, drops_group):
+        if not drops_group:
+            return None
+        max_range = self.bot_config.get("orb_seek_range", 200)
+        bot_pos = pygame.math.Vector2(self.hitbox.center)
+        best_orb = None
+        best_dist = max_range
+        for orb in drops_group:
+            dist = bot_pos.distance_to(orb.rect.center)
+            if dist < best_dist and not any(
+                w.clipline(self.hitbox.center, orb.rect.center) for w in self.movement.walls
+            ):
+                best_dist = dist
+                best_orb = orb
+        return best_orb
+    def update_bot(
+        self,
+        target,
+        bullets_group,
+        explosions_group=None,
+        drops_group=None,
+        objective_pos=None,
+    ):
         if target is None or not target.alive():
             return
 
@@ -626,11 +747,15 @@ class Player(pygame.sprite.Sprite):
         self.movement.speed = self.current_speed()
 
         if self._step_dash():
+            self.velocity = pygame.math.Vector2(
+                self.hitbox.centerx - prev_pos[0],
+                self.hitbox.centery - prev_pos[1],
+            )
             self._update_body_visual(self.hitbox.center != prev_pos)
             self.aim_at(target.hitbox.center)
             return
 
-        self._try_dodge_bullet(bullets_group)
+        evade_dir = self._get_evade_direction(bullets_group)
 
         to_target = pygame.math.Vector2(target.hitbox.center) - pygame.math.Vector2(
             self.hitbox.center
@@ -638,18 +763,43 @@ class Player(pygame.sprite.Sprite):
         distance = to_target.length()
         can_see_target = self.has_line_of_sight(target)
 
-        if can_see_target and distance <= self.bot_config["keep_distance"]:
+        near_orb = (
+            None if objective_pos is not None else self._find_nearest_orb(drops_group)
+        )
+        goal_point = (
+            objective_pos
+            if objective_pos is not None
+            else (
+                near_orb.rect.center if near_orb is not None else target.hitbox.center
+            )
+        )
+
+        if evade_dir is not None:
+            # Esquive manual sin gastar dash
+            self.movement._apply_movement(evade_dir.x, evade_dir.y)
+        elif (
+            objective_pos is None
+            and near_orb is None
+            and can_see_target
+            and distance <= self.bot_config["keep_distance"]
+        ):
             if distance > 0:
                 if now - self.last_strafe_change > 1100:
                     self.last_strafe_change = now
                     self.strafe_dir *= -1
                 strafe = to_target.normalize().rotate(90 * self.strafe_dir)
                 self.movement._apply_movement(strafe.x, strafe.y)
+        elif self._can_walk_straight_to(goal_point):
+            step = pygame.math.Vector2(goal_point) - pygame.math.Vector2(
+                self.hitbox.center
+            )
+            if step.length_squared() > 0:
+                self.movement._apply_movement(step.x, step.y)
         else:
             if now - self.last_path_time >= 200 or not self.path:
                 self.last_path_time = now
                 self.path = Pathfinder.find_path(
-                    self.hitbox.center, target.hitbox.center, self.movement.walls
+                    self.hitbox.center, goal_point, self.movement.walls
                 )
 
             while self.path:
@@ -662,12 +812,25 @@ class Player(pygame.sprite.Sprite):
                     break
 
             if self.path:
-                next_point = pygame.math.Vector2(self.path[0])
-                step = next_point - pygame.math.Vector2(self.hitbox.center)
+                chosen = self.path[0]
+                for candidate in self.path[1:5]:
+                    if self._can_walk_straight_to(candidate):
+                        chosen = candidate
+                    else:
+                        break
+                step = pygame.math.Vector2(chosen) - pygame.math.Vector2(
+                    self.hitbox.center
+                )
                 self.movement._apply_movement(step.x, step.y)
 
+        self.velocity = pygame.math.Vector2(
+            self.hitbox.centerx - prev_pos[0],
+            self.hitbox.centery - prev_pos[1],
+        )
         self._update_body_visual(self.hitbox.center != prev_pos)
-        self.aim_at(target.hitbox.center)
+        bullet_speed = 20 if self.special_ammo > 0 else 15
+        aim_point = self._predict_target_pos(target, bullet_speed=bullet_speed)
+        self.aim_at(aim_point)
         if bullets_group is not None and can_see_target:
             if self.special_ammo > 0:
                 self.shoot_special(bullets_group, explosions_group=explosions_group)
@@ -685,11 +848,17 @@ class Player(pygame.sprite.Sprite):
         game_offset=(0, 0),
         remote_data=None,
         explosions_group=None,
+        drops_group=None,
+        objective_pos=None,
     ):
         if self.control_mode == "bot":
             if target is not None:
                 self.update_bot(
-                    target, bullets_group, explosions_group=explosions_group
+                    target,
+                    bullets_group,
+                    explosions_group=explosions_group,
+                    drops_group=drops_group,
+                    objective_pos=objective_pos,
                 )
 
         elif self.control_mode == "remote":
@@ -704,6 +873,10 @@ class Player(pygame.sprite.Sprite):
             if not self._step_dash():
                 self.movement.move_player()
 
+            self.velocity = pygame.math.Vector2(
+                self.hitbox.centerx - prev_pos[0],
+                self.hitbox.centery - prev_pos[1],
+            )
             self._update_body_visual(self.hitbox.center != prev_pos)
 
             shoot_mouse = self.movement.controls.get("shoot_mouse")
@@ -744,9 +917,6 @@ class Player(pygame.sprite.Sprite):
 
 
 class GameSession:
-
-    # CAMBIO: GameSession ahora acepta p1_skin y p2_skin (desde MenuConfig/SkinSelector) y carga
-    # select_menu_bg.jpg como fondo para rellenar el espacio vacío fuera del mapa y detrás del HUD.
     def __init__(
         self,
         map_name="desert",
@@ -756,6 +926,7 @@ class GameSession:
         rounds_to_win=st.ROUNDS_TO_WIN,
         p1_skin="default",
         p2_skin="carmesi",
+        custom_bot_config=None,
     ):
         self.map_manager = mapping()
         self.bg_surface = self._load_bg_surface()
@@ -767,6 +938,7 @@ class GameSession:
             rounds_to_win,
             p1_skin=p1_skin,
             p2_skin=p2_skin,
+            custom_bot_config=custom_bot_config,
         )
 
     def _load_bg_surface(self):
@@ -791,6 +963,7 @@ class GameSession:
         rounds_to_win=st.ROUNDS_TO_WIN,
         p1_skin="default",
         p2_skin="carmesi",
+        custom_bot_config=None,
     ):
         self.map_name = map_name.lower()
         self.mode = mode.lower()
@@ -799,14 +972,11 @@ class GameSession:
         self.rounds_to_win = rounds_to_win
         self.p1_skin = p1_skin
         self.p2_skin = p2_skin
+        self.custom_bot_config = custom_bot_config
         self.paused = False
         self.match_over = False
         self.winner = None
-        # CAMBIO: Puntuación progresiva del modo Hordas (da más puntos por baja en rondas más altas).
         self.hordas_score = 0
-
-        # CAMBIO: Se reemplazo la variable CURRENT_MAP por la MAPS la cual es un diccionario que contiene todos los
-        # mapas y que recive "default", "desert", "factory"
 
         map_path = st.MAPS.get(self.map_name, st.MAPS[map_name])
         tmx_data = load_pygame(map_path)
@@ -821,9 +991,11 @@ class GameSession:
         )
 
         self.bullets = pygame.sprite.Group()
-        # CAMBIO: Grupo de sprites para animar las explosiones de impactos y muertes de tanques.
         self.explosions = pygame.sprite.Group()
         self.drops = pygame.sprite.Group()
+        self.flags = pygame.sprite.Group()
+        self.flag_p1 = None
+        self.flag_p2 = None
         self.drop_interval = 6000
         self.last_drop_time = pygame.time.get_ticks()
         for _ in range(3):
@@ -868,8 +1040,24 @@ class GameSession:
                 control_mode="bot",
                 bot_difficulty=self.bot_difficulty,
                 skin=self.p2_skin,
+                custom_bot_config=self.custom_bot_config,
             )
             self.players.add(self.player2)
+
+        elif self.mode == "ctf":
+            self.player2 = Player(
+                pos=self.spawnp2,
+                controls=st.DEFAULT_P2_CONTROLS,
+                walls=self.walls,
+                control_mode="bot",
+                bot_difficulty=self.bot_difficulty,
+                skin=self.p2_skin,
+                custom_bot_config=self.custom_bot_config
+            )
+            self.players.add(self.player2)
+            self.flag_p1 = Flag("P1", self.spawnp1)
+            self.flag_p2 = Flag("P2", self.spawnp2)
+            self.flags.add(self.flag_p1, self.flag_p2)
 
         elif self.mode == "hordas":
             self._spawn_wave()
@@ -889,6 +1077,7 @@ class GameSession:
             self.rounds_to_win,
             p1_skin=self.p1_skin,
             p2_skin=self.p2_skin,
+            custom_bot_config=self.custom_bot_config,
         )
 
     def _spawn_wave(self):
@@ -911,6 +1100,7 @@ class GameSession:
                 control_mode="bot",
                 bot_difficulty=self.bot_difficulty,
                 skin=self.p2_skin,
+                custom_bot_config=self.custom_bot_config,
             )
             self.enemies.add(bot)
             self.players.add(bot)
@@ -927,7 +1117,7 @@ class GameSession:
                     drop.apply_to(player)
                     break
 
-    def _handle_bullet_hits(self):
+    def _handle_bullet_hits(self, award_score=True):
         for bullet in list(self.bullets):
             for player in list(self.players):
                 if bullet.owner is player:
@@ -938,12 +1128,10 @@ class GameSession:
                     and player in self.enemies
                 ):
                     continue
-                # CAMBIO: Se usa bullet.hitbox para la colisión, se instancia Explosion al impactar
-                # (y una explosión más grande de 96px si el tanque muere) y en Hordas suma score progresivo.
                 if bullet.hitbox.colliderect(player.hitbox):
                     hit_pos = bullet.hitbox.center
                     was_enemy = self.mode == "hordas" and player in self.enemies
-                    player.take_damage(bullet.damage, attacker=bullet.owner)
+                    player.take_damage(bullet.damage, attacker=bullet.owner, award_score=award_score)
                     self.explosions.add(Explosion(hit_pos, size=54))
                     if not player.alive():
                         self.explosions.add(Explosion(player.hitbox.center, size=96))
@@ -966,6 +1154,40 @@ class GameSession:
             if player is not None:
                 player.respawn(self.players)
 
+    def _handle_ctf_flags(self):
+        self.flags.update()
+        pairs = (
+            (self.player1, self.flag_p1, self.flag_p2, "Jugador 1"),
+            (
+                self.player2,
+                self.flag_p2,
+                self.flag_p1,
+                "Bot" if self.player2.control_mode == "bot" else "Jugador 2",
+            ),
+        )
+        for player, own_flag, enemy_flag, tag in pairs:
+            if not player.alive():
+                continue
+
+            if enemy_flag.carrier is None and player.hitbox.colliderect(enemy_flag.rect):
+                enemy_flag.carrier = player
+                enemy_flag.is_home = False
+                player.say("on_flag_steal")
+
+            if (
+                own_flag.carrier is None and not own_flag.is_home and player.hitbox.colliderect(own_flag.rect)
+            ):
+                own_flag.return_home()
+            if enemy_flag.carrier is player and own_flag.is_home:
+                if (
+                    pygame.math.Vector2(player.hitbox.center).distance_to(own_flag.home_pos) < 52
+                ):
+                    player.score += 1
+                    enemy_flag.return_home()
+                    if player.score >= st.CTF_POINTS_TO_WIN:
+                        self.match_over = True
+                        self.winner = tag
+
     def update(self, remote_data=None):
         if self.paused or self.match_over:
             return
@@ -985,6 +1207,7 @@ class GameSession:
                     game_offset=offset,
                     remote_data=remote_data,
                     explosions_group=self.explosions,
+                    drops_group=self.drops,
                 )
                 self.bullets.update()
                 self._handle_bullet_hits()
@@ -1009,6 +1232,45 @@ class GameSession:
                     if pygame.time.get_ticks() - dead.death_time >= dead.respawn_delay:
                         self._reset_round()
 
+        elif self.mode == "ctf":
+            if self.player1.alive():
+                self.player1.update(
+                    self.bullets,
+                    game_offset=offset,
+                    explosions_group=self.explosions,
+                )
+            elif (
+                pygame.time.get_ticks() - self.player1.death_time
+                >= self.player1.respawn_delay
+            ):
+                self.player1.respawn(self.players)
+
+            if self.player2.alive():
+                bot_obj = (
+                    self.flag_p2.home_pos
+                    if self.flag_p1.carrier is self.player2
+                    else self.flag_p1.rect.center
+                )
+                self.player2.update(
+                    self.bullets,
+                    target=self.player1,
+                    game_offset=offset,
+                    remote_data=remote_data,
+                    explosions_group=self.explosions,
+                    drops_group=self.drops,
+                    objective_pos=bot_obj,
+                )
+            elif (
+                pygame.time.get_ticks() - self.player2.death_time
+                >= self.player2.respawn_delay
+            ):
+                self.player2.respawn(self.players)
+
+            self.bullets.update()
+            self._handle_bullet_hits(award_score=False)
+            self._handle_drops()
+            self._handle_ctf_flags()
+
         elif self.mode == "hordas":
             if self.player1.alive():
                 self.player1.update(
@@ -1022,6 +1284,7 @@ class GameSession:
                         target=self.player1,
                         game_offset=offset,
                         explosions_group=self.explosions,
+                        drops_group=self.drops,
                     )
                 self.bullets.update()
                 self._handle_bullet_hits()
@@ -1041,8 +1304,7 @@ class GameSession:
     def draw(self, screen, font=None):
         self.game_surface.blit(self.map_surface, (0, 0))
         self.drops.draw(self.game_surface)
-        # CAMBIO: Se dibujan primero los cuerpos (players), encima las torretas independientes (draw_turret),
-        # luego las balas animadas y las explosiones; además se usa bg_surface (select_menu_bg.jpg) de fondo.
+        self.flags.draw(self.game_surface)
         self.players.draw(self.game_surface)
         for player in self.players:
             player.draw_turret(self.game_surface)
@@ -1052,6 +1314,9 @@ class GameSession:
         for player in self.players:
             player.draw_hearts(self.game_surface)
             player.draw_shield(self.game_surface)
+            player.draw_comment(self.game_surface)
+        if self.player2 is not None and not self.player2.alive():
+            self.player2.draw_comment(self.game_surface)
 
         if self.bg_surface is not None:
             screen.blit(self.bg_surface, (0, 0))
@@ -1061,7 +1326,6 @@ class GameSession:
 
 
 class Pathfinder:
-    """Búsqueda de rutas A* en 8 direcciones (con diagonales sin cortar esquinas)."""
 
     @staticmethod
     def find_path(start_pos, goal_pos, walls):
