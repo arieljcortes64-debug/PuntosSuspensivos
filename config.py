@@ -1,4 +1,12 @@
+import os
+import sys
 import pygame
+
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+def resource_path(rel_path):
+    return os.path.join(BASE_DIR, *rel_path.split("/"))
 
 WINDOW_WIDTH = 1920
 WINDOW_HEIGHT = 1080
@@ -293,4 +301,19 @@ BOT_COMMENTS = {
         "¿Eso es todo lo que tienes?",
     ],
 }
+
+
+def _resolve_assets(value):
+    if isinstance(value, str) and value.startswith("Source/"):
+        return resource_path(value)
+    if isinstance(value, list):
+        return [_resolve_assets(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _resolve_assets(v) for k, v in value.items()}
+    return value
+
+
+for _name, _val in list(globals().items()):
+    if _name.isupper():
+        globals()[_name] = _resolve_assets(_val)
 

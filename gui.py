@@ -757,14 +757,16 @@ class PvPMenu(_BaseMatchMenu):
         self.icon_lan = load_image(st.GUISPRITES["icon_Lan"], (60, 60))
         self.local_ip = detect_local_ip()
 
+        blue_flag_path = st.FLAG_SPRITES["P1"]
+        red_flag_path = st.FLAG_SPRITES["P2"]
         self.blue_flag = (
-            load_image("Source/Sprites/Objects/BlueFlag.png", (58, 58))
-            if os.path.exists("Source/Sprites/Objects/BlueFlag.png")
+            load_image(blue_flag_path, (58, 58))
+            if os.path.exists(blue_flag_path)
             else None
         )
         self.red_flag = (
-            load_image("Source/Sprites/Objects/RedFlag.png", (58, 58))
-            if os.path.exists("Source/Sprites/Objects/RedFlag.png")
+            load_image(red_flag_path, (58, 58))
+            if os.path.exists(red_flag_path)
             else None
         )
 

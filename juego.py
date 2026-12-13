@@ -11,6 +11,8 @@ from server import LANServer, PORT as LAN_PORT
 from sfx import *
 
 # config en general wiwiwi
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    os.chdir(sys._MEIPASS)
 
 pygame.init()
 init_audio()
