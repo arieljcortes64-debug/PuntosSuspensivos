@@ -2,7 +2,7 @@
 
 Proyecto integrador de primer nivel · Lógica de Programación · UIDE · Paralelo [B]
 
-Juego de batalla de tanques para dos jugadores con modo local y, más adelante, modo multijugador cliente-servidor en red LAN.
+Juego de batalla de tanques para dos jugadores con modo local (1v1, contra Bot/Hordas y Capturar la Bandera) y modo multijugador cliente-servidor en red LAN mediante sockets TCP.
 
 ## Integrantes
 
@@ -28,8 +28,8 @@ python juego.py
 | `game_logic.py` | Lógica completa de combate (`Movement`, `Bullet`, `DropOrb`, `Player`, `GameSession`, `Pathfinder` A* para bots) | Terminado |
 | `config.py` | Configuración centralizada: resolución, controles, dificultades, skins, mapas, sprites GUI y pistas de audio | Terminado |
 | `additions.py` | Carga y renderizado de mapas `.tmx` (`mapping`) y carga de frames (`render_frames`) | Terminado |
-| `server.py` | Prototipo de servidor TCP en red LAN (Jugador 1) | En desarrollo |
-| `client.py` | Prototipo de cliente TCP en red LAN (Jugador 2) | En desarrollo |
+| `server.py` | Servidor TCP autoritativo en red LAN (Jugador 1 / Host) con manejo de timeouts y reconexión | Terminado |
+| `client.py` | Cliente TCP en red LAN (Jugador 2) con sincronización en tiempo real y manejo de desconexión | Terminado |
 | `Source/` | Sprites (tanques, mapas, GUI, objetos), tipografía (`VCR_OSD_MONO.ttf`) y música de fondo | Subido |
 | `Diseño/` | Diagramas de flujo de la Fase 2 | Subido |
 
